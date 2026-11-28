@@ -1,0 +1,68 @@
+name: 日志采集 App
+
+on:
+  pull_request:
+    paths:
+      - "tools/logcollector/**"
+      - ".github/workflows/logcollector.yml"
+  workflow_dispatch:
+    inputs:
+      RELEASE_TAG:
+        description: "把 APK 补传到已有的 Release（如 v0.1.0-beta2）；留空只编译"
+        required: false
+        default: ""
+  workflow_call:
+    inputs:
+      SRC_REF:
+        type: string
+        required: false
+        default: "main"
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: tools/logcollector
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 公开编译仓库里运行时拉私有源码，见 build.yml
+          repository: ${{ vars.SRC_REPO || github.repository }}
+          ref: ${{ vars.SRC_REPO && (inputs.SRC_REF || 'main') || '' }}
+          token: ${{ vars.SRC_REPO && secrets.SRC_TOKEN || github.token }}
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: 编译 APK
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: 重命名
+        run: |
+          VER=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk "out/oplus13-logcollector-v$VER.apk"
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: logcollector-apk
+          path: tools/logcollector/out/*.apk
+          if-no-files-found: error
+
+      - name: 补传到已有 Release（仅手动运行填了 RELEASE_TAG 时）
+        # 被 build.yml 调用时 github.workflow 是调用方的名字，那时 Release 还没建好，由 apk-release 负责上传
+        if: github.workflow == '日志采集 App' && github.event_name == 'workflow_dispatch' && inputs.RELEASE_TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.RELEASE_TAG }}
+        run: gh release upload "$TAG" out/*.apk --repo "$GITHUB_REPOSITORY" --clobber
