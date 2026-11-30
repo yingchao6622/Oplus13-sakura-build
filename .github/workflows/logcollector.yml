@@ -28,7 +28,7 @@ jobs:
       run:
         working-directory: tools/logcollector
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           # 公开编译仓库里运行时拉私有源码，见 build.yml
           repository: ${{ vars.SRC_REPO || github.repository }}
@@ -36,12 +36,12 @@ jobs:
           token: ${{ vars.SRC_REPO && secrets.SRC_TOKEN || github.token }}
           persist-credentials: false
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
 
       - name: 编译 APK
         run: ./gradlew --no-daemon assembleRelease
@@ -53,7 +53,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "out/oplus13-logcollector-v$VER.apk"
           ls -l out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: logcollector-apk
           path: tools/logcollector/out/*.apk

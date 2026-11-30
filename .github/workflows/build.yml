@@ -74,7 +74,7 @@ jobs:
     timeout-minutes: 240
     steps:
       - name: 检出本仓库
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           # 在公开编译仓库（Oplus13-sakura-build）里运行时，用 secret SRC_TOKEN 拉私有源码仓库；
           # 在私有仓库里运行时这几项都退回默认值，行为不变
@@ -163,7 +163,7 @@ jobs:
 
       - name: 上传 ACK 冲突文件（仅在冲突时）
         if: failure() && env.ACK_CONFLICT == '1'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ack-conflicts
           path: /tmp/ack-conflicts
@@ -228,7 +228,7 @@ jobs:
           echo "内核版本号: $RELEASE"
 
       - name: 恢复编译缓存（ccache + ThinLTO）
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: |
             ~/.ccache
@@ -285,7 +285,7 @@ jobs:
 
       - name: 保存编译缓存
         if: always() && steps.build.outcome == 'success'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: |
             ~/.ccache
@@ -306,7 +306,7 @@ jobs:
           echo "ZIP_NAME=Sakura-OnePlus13-${RELEASE}-$(date +%Y%m%d)" >> "$GITHUB_ENV"
 
       - name: 上传刷机包
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ env.ZIP_NAME }}
           path: ak3/*
@@ -349,7 +349,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: logcollector-apk
           path: apk

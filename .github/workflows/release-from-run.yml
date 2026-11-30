@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: 检出源码（发版说明与模块）
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: ${{ vars.SRC_REPO || github.repository }}
           ref: ${{ vars.SRC_REPO && (inputs.SRC_REF || 'main') || '' }}
