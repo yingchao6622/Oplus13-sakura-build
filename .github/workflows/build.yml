@@ -60,10 +60,10 @@ env:
   ACK_URL: https://android.googlesource.com/kernel/common
   # 固定版本，升级时改这里
   BAKASU_REPO: https://github.com/Baka-SU/BakaSU
-  BAKASU_REF: cac1e79355ef451539f5c5ba9dc2bda1c64069de
+  BAKASU_REF: 6a9851e06ef5173af3f9b4c22231817bec5bb828
   SUSFS_REPO: https://gitlab.com/simonpunk/susfs4ksu
   SUSFS_BRANCH: gki-android15-6.6
-  SUSFS_REF: f98f08223bbf469cc0a1542166383d253557fc32
+  SUSFS_REF: 27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5
 
 permissions:
   contents: write
