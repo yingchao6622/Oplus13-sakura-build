@@ -1,0 +1,82 @@
+name: 从已有构建补发 Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      RUN_ID:
+        description: "已成功的 build.yml 运行 ID（包含刷机包和 APK artifact）"
+        required: true
+        type: string
+      RELEASE_TAG:
+        description: "发版 tag（如 v0.1.0-beta7，源码中需存在 release/<tag>.md）"
+        required: true
+        type: string
+      SRC_REF:
+        description: "拉取发版说明与模块的源码分支或提交（默认 main）"
+        required: false
+        default: "main"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: 检出源码（发版说明与模块）
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.SRC_REPO || github.repository }}
+          ref: ${{ vars.SRC_REPO && (inputs.SRC_REF || 'main') || '' }}
+          token: ${{ vars.SRC_REPO && secrets.SRC_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: 下载构建产物并发布 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.RUN_ID }}
+          TAG: ${{ inputs.RELEASE_TAG }}
+        run: |
+          NOTES="release/$TAG.md"
+          [ -f "$NOTES" ] || { echo "::error::缺少发版说明 $NOTES"; exit 1; }
+
+          STAGE=$(mktemp -d)
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" -D "$STAGE"
+          ls -la "$STAGE"
+
+          ASSETS=()
+          # 刷机包目录（artifact 名即压缩包名）
+          for d in "$STAGE"/Sakura-OnePlus13-*/; do
+            [ -d "$d" ] || continue
+            name=$(basename "$d")
+            (cd "$d" && zip -r9 "$STAGE/$name.zip" . -x '.git*')
+            ASSETS+=("$STAGE/$name.zip")
+          done
+          [ ${#ASSETS[@]} -gt 0 ] || { echo "::error::Run $RUN_ID 中没有找到 Sakura-OnePlus13-* 产物"; exit 1; }
+
+          # 打包 modules/ 下的 KSU 模块
+          for d in modules/*/; do
+            [ -f "$d/module.prop" ] || continue
+            ID=$(grep '^id=' "$d/module.prop" | cut -d= -f2)
+            VER=$(grep '^version=' "$d/module.prop" | cut -d= -f2)
+            (cd "$d" && zip -r9 "$STAGE/$ID-$VER.zip" . -x README.md)
+            ASSETS+=("$STAGE/$ID-$VER.zip")
+          done
+
+          # 附带日志 App APK（如果该 run 有编译）
+          for apk in "$STAGE"/logcollector-apk/*.apk; do
+            [ -f "$apk" ] && ASSETS+=("$apk")
+          done
+
+          PRE=""
+          case "$TAG" in *-*) PRE="--prerelease" ;; esac
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Sakura Kernel $TAG" --notes-file "$NOTES"
+            gh release upload "$TAG" "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" "${ASSETS[@]}" \
+              --repo "$GITHUB_REPOSITORY" --title "Sakura Kernel $TAG" --notes-file "$NOTES" $PRE
+          fi

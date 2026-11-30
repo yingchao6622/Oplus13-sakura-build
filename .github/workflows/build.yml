@@ -333,7 +333,7 @@ jobs:
             ASSETS+=("$ID-$VER.zip")
           done
           gh release create "$TAG" "${ASSETS[@]}" \
-            --repo "$GITHUB_REPOSITORY" --title "Sakura Kernel $TAG" --notes-file "$NOTES" --target "$GITHUB_SHA" $PRE
+            --repo "$GITHUB_REPOSITORY" --title "Sakura Kernel $TAG" --notes-file "$NOTES" $PRE
 
   # 日志采集 App：和内核并行编译，发版时附到同一个 Release
   apk:
