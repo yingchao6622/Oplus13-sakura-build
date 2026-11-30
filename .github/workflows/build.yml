@@ -13,7 +13,7 @@ on:
       ACK_TAG:
         description: "合并到哪个 Google ACK 上游 tag（填 none 不合并）"
         required: false
-        default: "android15-6.6-2026-01_r45"
+        default: "android15-6.6-2026-10_r4"
       SOURCE_BRANCH:
         description: "官方源码分支"
         required: true
@@ -55,7 +55,7 @@ env:
   MANIFEST_FILE: oneplus_13_b.xml
   SOURCE_BRANCH: ${{ inputs.SOURCE_BRANCH || 'oneplus/sm8750_b_16.0.0_oneplus_13' }}
   KERNEL_RELEASE: ${{ inputs.KERNEL_RELEASE }}
-  ACK_TAG: ${{ inputs.ACK_TAG || 'android15-6.6-2026-01_r45' }}
+  ACK_TAG: ${{ inputs.ACK_TAG || 'android15-6.6-2026-10_r4' }}
   MEMCOMP_COMPRESSOR: ${{ inputs.MEMCOMP_COMPRESSOR || 'lz4' }}
   ACK_URL: https://android.googlesource.com/kernel/common
   # 固定版本，升级时改这里
@@ -294,8 +294,8 @@ jobs:
 
       - name: 检查 KMI（原厂模块能否加载）
         run: |
-          # 原厂导出符号的 CRC 不能变，否则 system_dlkm / vendor_dlkm 里的模块会拒绝加载
-          bash scripts/check_kmi_crc.sh kmi/stock-crc.txt ws/kernel_platform/common/out/vmlinux.symvers
+          # 受保护的 GKI/高通/一加导出符号 CRC 不能变，否则 system_dlkm / vendor_dlkm 里的模块会拒绝加载
+          bash scripts/check_kmi_crc.sh kmi/stock-crc.txt ws/kernel_platform/common/out/vmlinux.symvers ws/kernel_platform/common/android
 
       - name: 打包 AnyKernel3
         run: |
