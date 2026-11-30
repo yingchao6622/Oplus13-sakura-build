@@ -44,7 +44,6 @@ on:
       - "patches/**"
       - "configs/**"
       - "kmi/**"
-      - "scripts/**"
 
 concurrency:
   group: build-${{ github.ref }}
