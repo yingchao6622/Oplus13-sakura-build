@@ -83,6 +83,9 @@ jobs:
           token: ${{ vars.SRC_REPO && secrets.SRC_TOKEN || github.token }}
           persist-credentials: false
 
+      - name: 仓库轻量自检（脚本/WebUI/配置一致性）
+        run: 'if [ -f scripts/lint_repo.sh ]; then bash scripts/lint_repo.sh; fi'
+
       - name: 腾出磁盘空间
         run: |
           # 只删占地方的大目录，放后台删，不阻塞后面的步骤（以前的 docker 清理要 6 分钟多，删掉）
