@@ -68,6 +68,8 @@ env:
   BBG_REF: 48d9fdea643bcb41d204541400e9d8656b97a54f
   REKERNEL_REPO: https://github.com/Sakion-Team/Re-Kernel
   REKERNEL_REF: ac08296174d7fb2801c0eee1084f067a34f8a0fe
+  REKERNELX_REPO: https://github.com/myflavor/ReKernel-X
+  REKERNELX_REF: 8c217319d7d73c40667650a43a485e9f185e3a92
 
 permissions:
   contents: write
@@ -321,7 +323,7 @@ jobs:
           # 受保护的 GKI/高通/一加导出符号 CRC 不能变，否则 system_dlkm / vendor_dlkm 里的模块会拒绝加载
           bash scripts/check_kmi_crc.sh kmi/stock-crc.txt ws/kernel_platform/common/out/vmlinux.symvers ws/kernel_platform/common/android
 
-      - name: 编译可选 Re-Kernel 模块（墓碑唤醒支持，0 KMI 影响）
+      - name: 编译可选 Re-Kernel / ReKernel-X 模块（墓碑唤醒支持，0 KMI 影响）
         working-directory: ws/kernel_platform/common
         run: |
           KP="$GITHUB_WORKSPACE/ws/kernel_platform"
@@ -329,6 +331,19 @@ jobs:
           export PATH="$KP/prebuilts/clang/host/linux-x86/clang-$CLANG_VERSION/bin:$PATH"
           PAHOLE="$KP/prebuilts/kernel-build-tools/linux-x86/bin/pahole"
           [ -x "$PAHOLE" ] || PAHOLE=$(command -v pahole)
+
+          # 验证 68 号补丁保留的 binder kprobe 符号在 ThinLTO vmlinux 中未被内联/改名
+          for sym in binder_proc_transaction binder_transaction_buffer_release binder_proc_dec_tmpref; do
+            llvm-nm out/vmlinux | grep -qE " [Tt] ${sym}$" \
+              || { echo "::error::vmlinux 中缺少未改名符号 ${sym}（ReKernel-X free-async 将失效）"; exit 1; }
+          done
+          echo "binder kprobe 符号校验通过：binder_proc_transaction / binder_transaction_buffer_release / binder_proc_dec_tmpref"
+
+          MAKE_ARGS=(O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 PAHOLE="$PAHOLE" KCFLAGS="-Wno-error")
+          make "${MAKE_ARGS[@]}" -j"$(nproc)" modules_prepare
+          mkdir -p "$GITHUB_WORKSPACE/rekernel_out"
+
+          # 1. Sakion-Team/Re-Kernel v11.7（标准 rekernel 协议，供 Freezeit 等使用）
           RK_SRC="$RUNNER_TEMP/rekernel_src"
           RK_WORK="$RUNNER_TEMP/rekernel_work"
           rm -rf "$RK_SRC" "$RK_WORK"
@@ -337,8 +352,6 @@ jobs:
           git -C "$RK_SRC" checkout -q FETCH_HEAD
           cp -a "$RK_SRC/LKM-Source" "$RK_WORK"
           echo 'ccflags-y += -I$(srctree)/drivers/android' >> "$RK_WORK/Makefile"
-          MAKE_ARGS=(O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 PAHOLE="$PAHOLE" KCFLAGS="-Wno-error")
-          make "${MAKE_ARGS[@]}" -j"$(nproc)" modules_prepare
           make "${MAKE_ARGS[@]}" -j"$(nproc)" M="$RK_WORK" \
             KBUILD_EXTRA_SYMBOLS="$PWD/out/vmlinux.symvers" \
             REKERNEL_VERSION="11.7-${REKERNEL_REF:0:7}" modules
@@ -356,7 +369,7 @@ jobs:
           version=v11.7-${REKERNEL_REF:0:7}
           versionCode=117
           author=Sakion-Team / Sakura
-          description=可选墓碑唤醒支持模块（供 NoActive / Freezeit 等使用，需匹配 $RELEASE 内核）
+          description=可选标准 Re:Kernel 墓碑模块（rekernel 协议，供 Freezeit 等使用，需匹配 $RELEASE 内核）
           EOF
           cat > "$RK_MOD/customize.sh" <<'EOF'
           #!/system/bin/sh
@@ -364,19 +377,80 @@ jobs:
           cur=$(uname -r)
           ui_print "- Re-Kernel (Sakura) for $want"
           [ "$cur" = "$want" ] || ui_print "! 警告：当前内核 $cur 与模块编译版本 $want 不一致"
+          [ -d /data/adb/modules/rekernel_x ] && ui_print "! 提示：检测到 rekernel_x，请勿与本模块同时启用（NoActive 用户请改用 ReKernelX 包）"
           set_perm "$MODPATH/rekernel.ko" 0 0 0644
           EOF
-          cat > "$RK_MOD/service.sh" <<'EOF'
+          cat > "$RK_MOD/post-fs-data.sh" <<'EOF'
           #!/system/bin/sh
           MODDIR=${0%/*}
+          if [ -f "$MODDIR/.boot" ]; then
+            touch "$MODDIR/disable"
+            rm -f "$MODDIR/.boot"
+            exit 0
+          fi
+          touch "$MODDIR/.boot"
           grep -q '^rekernel ' /proc/modules || insmod "$MODDIR/rekernel.ko" 2>/dev/null
+          rm -f "$MODDIR/.boot"
           EOF
-          chmod 0755 "$RK_MOD/customize.sh" "$RK_MOD/service.sh"
-          mkdir -p "$GITHUB_WORKSPACE/rekernel_out"
+          chmod 0755 "$RK_MOD/customize.sh" "$RK_MOD/post-fs-data.sh"
           RK_ZIP="ReKernel-OnePlus13-${RELEASE}.zip"
           (cd "$RK_MOD" && zip -r9 "$GITHUB_WORKSPACE/rekernel_out/$RK_ZIP" .)
-          echo "RK_ZIP=$RK_ZIP" >> "$GITHUB_ENV"
-          ls -lh "$GITHUB_WORKSPACE/rekernel_out/$RK_ZIP"
+
+          # 2. myflavor/ReKernel-X v1.6（rekernel_x2 协议 + free-async，供 NoActive 专用）
+          RKX_SRC="$RUNNER_TEMP/rekernelx_src"
+          RKX_BASE="$RUNNER_TEMP/rkx_build"
+          RKX_WORK="$RKX_BASE/rekernel_x"
+          rm -rf "$RKX_SRC" "$RKX_BASE"
+          mkdir -p "$RKX_BASE"
+          ln -sfn "$PWD/drivers/android" "$RKX_BASE/android"
+          git init -q "$RKX_SRC"
+          git -C "$RKX_SRC" fetch -q --depth 1 "$REKERNELX_REPO" "$REKERNELX_REF"
+          git -C "$RKX_SRC" checkout -q FETCH_HEAD
+          cp -a "$RKX_SRC/LKM-Source" "$RKX_WORK"
+          make "${MAKE_ARGS[@]}" -j"$(nproc)" M="$RKX_WORK" \
+            KBUILD_EXTRA_SYMBOLS="$PWD/out/vmlinux.symvers" \
+            RKX_VERSION="1.6-${REKERNELX_REF:0:7}" modules
+          [ -f "$RKX_WORK/rekernel_x.ko" ] || { echo "::error::rekernel_x.ko 未生成"; exit 1; }
+          llvm-strip --strip-debug "$RKX_WORK/rekernel_x.ko"
+          modinfo "$RKX_WORK/rekernel_x.ko" 2>/dev/null | grep -E '^(vermagic|depends|version)' || true
+
+          RKX_MOD="$RUNNER_TEMP/rekernelx_mod"
+          rm -rf "$RKX_MOD"; mkdir -p "$RKX_MOD"
+          cp "$RKX_WORK/rekernel_x.ko" "$RKX_MOD/"
+          printf '%s\n' "$RELEASE" > "$RKX_MOD/kernel.release"
+          cat > "$RKX_MOD/module.prop" <<EOF
+          id=rekernel_x
+          name=ReKernel-X (Sakura)
+          version=v1.6-${REKERNELX_REF:0:7}
+          versionCode=160
+          author=myflavor / Sakura
+          description=可选 NoActive 专用 ReKernel-X 墓碑模块（rekernel_x2 + free-async，需匹配 $RELEASE 内核）
+          EOF
+          cat > "$RKX_MOD/customize.sh" <<'EOF'
+          #!/system/bin/sh
+          want=$(cat "$MODPATH/kernel.release" 2>/dev/null)
+          cur=$(uname -r)
+          ui_print "- ReKernel-X (Sakura) for $want"
+          [ "$cur" = "$want" ] || ui_print "! 警告：当前内核 $cur 与模块编译版本 $want 不一致"
+          [ -d /data/adb/modules/rekernel ] && ui_print "! 提示：检测到标准 rekernel 模块，请勿与本模块同时启用"
+          set_perm "$MODPATH/rekernel_x.ko" 0 0 0644
+          EOF
+          cat > "$RKX_MOD/post-fs-data.sh" <<'EOF'
+          #!/system/bin/sh
+          MODDIR=${0%/*}
+          if [ -f "$MODDIR/.boot" ]; then
+            touch "$MODDIR/disable"
+            rm -f "$MODDIR/.boot"
+            exit 0
+          fi
+          touch "$MODDIR/.boot"
+          grep -q '^rekernel_x ' /proc/modules || insmod "$MODDIR/rekernel_x.ko" 2>/dev/null
+          rm -f "$MODDIR/.boot"
+          EOF
+          chmod 0755 "$RKX_MOD/customize.sh" "$RKX_MOD/post-fs-data.sh"
+          RKX_ZIP="ReKernelX-OnePlus13-${RELEASE}.zip"
+          (cd "$RKX_MOD" && zip -r9 "$GITHUB_WORKSPACE/rekernel_out/$RKX_ZIP" .)
+          ls -lh "$GITHUB_WORKSPACE/rekernel_out/"
 
       - name: 打包 AnyKernel3
         run: |
