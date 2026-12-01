@@ -1,0 +1,75 @@
+name: 上游源码与 ACK 巡检
+
+on:
+  schedule:
+    # 每周一北京时间 10:00 自动巡检一次
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: 检出当前工作流配置
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: |
+            .github/workflows/build.yml
+
+      - name: 检查 Google ACK 与 OnePlusOSS 上游更新
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CUR_ACK=$(sed -n "s/.*ACK_TAG:.*'\(android15-6\.6-[^']*\)'.*/\1/p" .github/workflows/build.yml | head -n1)
+          CUR_OP_BRANCH=$(sed -n 's/.*SOURCE_BRANCH:[[:space:]]*\([^[:space:]]*\).*/\1/p' .github/workflows/build.yml | head -n1)
+          echo "当前基线 ACK_TAG: $CUR_ACK"
+          echo "当前基线 OnePlusOSS 分支: $CUR_OP_BRANCH"
+
+          LATEST_ACK=$(git ls-remote --tags https://android.googlesource.com/kernel/common 'refs/tags/android15-6.6-202*' \
+            | awk '{print $2}' | sed 's|refs/tags/||; s|\^{}||' | sort -uV | tail -n1)
+          echo "上游最新 ACK_TAG: $LATEST_ACK"
+
+          OP_BRANCHES=$(git ls-remote --heads https://github.com/OnePlusOSS/kernel_manifest 'refs/heads/oneplus/sm8750*' \
+            | awk '{print $2}' | sed 's|refs/heads/||' | sort -uV)
+          echo "OnePlusOSS sm8750 分支列表:"
+          echo "$OP_BRANCHES"
+
+          NEW_C17=$(echo "$OP_BRANCHES" | grep -E '17\.0|c_17|d_17' || true)
+          ACK_UPDATED=0
+          C17_FOUND=0
+          [ -n "$LATEST_ACK" ] && [ "$LATEST_ACK" != "$CUR_ACK" ] && ACK_UPDATED=1
+          [ -n "$NEW_C17" ] && C17_FOUND=1
+
+          {
+            echo "## 上游内核源码巡检结果"
+            echo ""
+            echo "| 检查项 | 当前基线 | 上游最新 | 状态 |"
+            echo "|---|---|---|---|"
+            echo "| Google ACK (\`android15-6.6\`) | \`$CUR_ACK\` | \`$LATEST_ACK\` | $([ "$ACK_UPDATED" = 1 ] && echo '🆕 有新版本' || echo '✅ 已是最新') |"
+            echo "| OnePlusOSS \`sm8750\` 分支 | \`$CUR_OP_BRANCH\` | $(echo "$OP_BRANCHES" | tr '\n' ' ') | $([ "$C17_FOUND" = 1 ] && echo '🆕 发现 ColorOS 17 分支' || echo 'ℹ️ 暂无 ColorOS 17 源码') |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$ACK_UPDATED" = 1 ] || [ "$C17_FOUND" = 1 ]; then
+            TITLE="[Upstream Monitor] 发现上游内核源码更新"
+            BODY=$(cat <<EOF
+          自动巡检发现上游更新：
+
+          - **Google ACK**：当前 \`$CUR_ACK\` → 最新 \`$LATEST_ACK\`
+          - **OnePlusOSS \`sm8750\` 分支**：
+          \`\`\`
+          $OP_BRANCHES
+          \`\`\`
+          EOF
+            )
+            EXIST=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$TITLE in:title" --json number --jq '.[0].number // empty')
+            if [ -n "$EXIST" ]; then
+              gh issue comment "$EXIST" --repo "$GITHUB_REPOSITORY" --body "$BODY"
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$BODY"
+            fi
+          fi
