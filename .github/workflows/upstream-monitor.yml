@@ -26,20 +26,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           CUR_ACK=$(sed -n "s/.*ACK_TAG:.*'\(android15-6\.6-[^']*\)'.*/\1/p" .github/workflows/build.yml | head -n1)
-          CUR_OP_BRANCH=$(sed -n 's/.*SOURCE_BRANCH:[[:space:]]*\([^[:space:]]*\).*/\1/p' .github/workflows/build.yml | head -n1)
+          CUR_MANIFEST=$(sed -n 's/.*MANIFEST_FILE:[[:space:]]*\([^[:space:]]*\).*/\1/p' .github/workflows/build.yml | head -n1)
           echo "当前基线 ACK_TAG: $CUR_ACK"
-          echo "当前基线 OnePlusOSS 分支: $CUR_OP_BRANCH"
+          echo "当前基线 MANIFEST_FILE: $CUR_MANIFEST"
 
           LATEST_ACK=$(git ls-remote --tags https://android.googlesource.com/kernel/common 'refs/tags/android15-6.6-202*' \
             | awk '{print $2}' | sed 's|refs/tags/||; s|\^{}||' | sort -uV | tail -n1)
           echo "上游最新 ACK_TAG: $LATEST_ACK"
 
-          OP_BRANCHES=$(git ls-remote --heads https://github.com/OnePlusOSS/kernel_manifest 'refs/heads/oneplus/sm8750*' \
+          OP13_BRANCHES=$(git ls-remote --heads https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8750 'refs/heads/oneplus/sm8750*oneplus_13*' \
             | awk '{print $2}' | sed 's|refs/heads/||' | sort -uV)
-          echo "OnePlusOSS sm8750 分支列表:"
-          echo "$OP_BRANCHES"
+          echo "OnePlusOSS 一加 13 内核分支:"
+          echo "$OP13_BRANCHES"
 
-          NEW_C17=$(echo "$OP_BRANCHES" | grep -E '17\.0|c_17|d_17' || true)
+          NEW_C17=$(echo "$OP13_BRANCHES" | grep -E '_17\.|_c_17|_d_17' || true)
           ACK_UPDATED=0
           C17_FOUND=0
           [ -n "$LATEST_ACK" ] && [ "$LATEST_ACK" != "$CUR_ACK" ] && ACK_UPDATED=1
@@ -51,7 +51,7 @@ jobs:
             echo "| 检查项 | 当前基线 | 上游最新 | 状态 |"
             echo "|---|---|---|---|"
             echo "| Google ACK (\`android15-6.6\`) | \`$CUR_ACK\` | \`$LATEST_ACK\` | $([ "$ACK_UPDATED" = 1 ] && echo '🆕 有新版本' || echo '✅ 已是最新') |"
-            echo "| OnePlusOSS \`sm8750\` 分支 | \`$CUR_OP_BRANCH\` | $(echo "$OP_BRANCHES" | tr '\n' ' ') | $([ "$C17_FOUND" = 1 ] && echo '🆕 发现 ColorOS 17 分支' || echo 'ℹ️ 暂无 ColorOS 17 源码') |"
+            echo "| OnePlusOSS 一加 13 分支 | \`$CUR_MANIFEST\` | $(echo "$OP13_BRANCHES" | paste -sd ' / ' -) | $([ "$C17_FOUND" = 1 ] && echo '🆕 发现 ColorOS 17 分支' || echo 'ℹ️ 暂无 ColorOS 17 源码') |"
           } >> "$GITHUB_STEP_SUMMARY"
 
           if [ "$ACK_UPDATED" = 1 ] || [ "$C17_FOUND" = 1 ]; then
@@ -60,9 +60,9 @@ jobs:
           自动巡检发现上游更新：
 
           - **Google ACK**：当前 \`$CUR_ACK\` → 最新 \`$LATEST_ACK\`
-          - **OnePlusOSS \`sm8750\` 分支**：
+          - **OnePlusOSS 一加 13 分支**：
           \`\`\`
-          $OP_BRANCHES
+          $OP13_BRANCHES
           \`\`\`
           EOF
             )
