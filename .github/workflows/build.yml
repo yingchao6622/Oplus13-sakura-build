@@ -89,8 +89,10 @@ jobs:
           token: ${{ vars.SRC_REPO && secrets.SRC_TOKEN || github.token }}
           persist-credentials: false
 
-      - name: 仓库轻量自检（脚本/WebUI/配置一致性）
-        run: 'if [ -f scripts/lint_repo.sh ]; then bash scripts/lint_repo.sh; fi'
+      - name: 仓库轻量自检（脚本/WebUI/配置一致性 + SDDC 并发压测）
+        run: |
+          if [ -f scripts/lint_repo.sh ]; then bash scripts/lint_repo.sh; fi
+          if [ -f tests/sddc/run.sh ]; then bash tests/sddc/run.sh; fi
 
       - name: 腾出磁盘空间
         run: |
@@ -210,6 +212,10 @@ jobs:
           git -C ../susfs4ksu checkout -q "$SUSFS_REF"
           cp ../susfs4ksu/kernel_patches/fs/* fs/
           cp ../susfs4ksu/kernel_patches/include/linux/* include/linux/
+          # SUSFS v2.4.0 在 #else 分支漏定义了 SUSFS_LOGI_RL/SUSFS_LOGE_RL 空桩，补齐以支持编译期关闭日志
+          if [ -f fs/susfs.c ] && ! awk '/^#else/,/^#endif/{if(/SUSFS_LOGI_RL/)f=1} END{exit !f}' fs/susfs.c; then
+            sed -i '/^#define SUSFS_LOGE(fmt, \.\.\.)[[:space:]]*$/a #define SUSFS_LOGI_RL(fmt, ...)\n#define SUSFS_LOGE_RL(fmt, ...)' fs/susfs.c
+          fi
           patch -p1 -F3 --no-backup-if-mismatch < "../susfs4ksu/kernel_patches/50_add_susfs_in_gki-android15-6.6.patch" | tee /tmp/susfs.log
           if grep -q 'FAILED' /tmp/susfs.log; then
             echo "::error::SUSFS 补丁有冲突"
@@ -270,7 +276,7 @@ jobs:
             CCACHE_COMPILERCHECK="string:$CLANG_VERSION" CCACHE_BASEDIR="$GITHUB_WORKSPACE" \
             CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime,file_stat_matches
           ccache -z >/dev/null
-          MAKE_ARGS=(O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CC="ccache clang" HOSTCC="ccache clang" PAHOLE="$PAHOLE" KCFLAGS="-Wno-error")
+          MAKE_ARGS=(O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CC="ccache clang" HOSTCC="ccache clang" PAHOLE="$PAHOLE" KBUILD_BUILD_USER=build-user KBUILD_BUILD_HOST=build-host KCFLAGS="-Wno-error")
           make "${MAKE_ARGS[@]}" gki_defconfig
           # 合并 configs/ 下的配置片段（后续步骤用）
           if compgen -G "$GITHUB_WORKSPACE/configs/*.config" > /dev/null; then
