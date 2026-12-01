@@ -65,9 +65,12 @@ jobs:
             ASSETS+=("$STAGE/$ID-$VER.zip")
           done
 
-          # 附带日志 App APK（如果该 run 有编译）
+          # 附带日志 App APK 与可选 Re-Kernel 模块（如果该 run 有编译）
           for apk in "$STAGE"/logcollector-apk/*.apk; do
             [ -f "$apk" ] && ASSETS+=("$apk")
+          done
+          for rk in "$STAGE"/rekernel-module/*.zip; do
+            [ -f "$rk" ] && ASSETS+=("$rk")
           done
 
           PRE=""
