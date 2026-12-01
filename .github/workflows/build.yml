@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       KERNEL_RELEASE:
-        description: "内核版本号，填手机上 uname -r 的完整输出（建议填写；留空则用源码默认值）"
+        description: "自定义内核版本号（留空则默认 6.6.x-android15-8-o-Sakura-v0.2-4k）"
         required: false
         default: ""
       ACK_TAG:
@@ -54,6 +54,7 @@ env:
   MANIFEST_BRANCH: oneplus/sm8750
   MANIFEST_FILE: oneplus_13_b.xml
   SOURCE_BRANCH: ${{ inputs.SOURCE_BRANCH || 'oneplus/sm8750_b_16.0.0_oneplus_13' }}
+  SAKURA_SERIES: v0.2
   KERNEL_RELEASE: ${{ inputs.KERNEL_RELEASE }}
   ACK_TAG: ${{ inputs.ACK_TAG || 'android15-6.6-2026-10_r4' }}
   MEMCOMP_COMPRESSOR: ${{ inputs.MEMCOMP_COMPRESSOR || 'lz4' }}
@@ -246,12 +247,13 @@ jobs:
       - name: 设置内核版本号
         working-directory: ws/kernel_platform/common
         run: |
-          # 版本号必须和原厂一致，/system_dlkm/lib/modules/<版本号> 下的模块才能加载
+          # 前缀 6.6.x-android15-8 与尾标 -4k 必须保留以兼容 Android GKI 与一加系统；
+          # 默认使用 Sakura + 大版本（如 Sakura-v0.2），同大版本内升级小版本 vermagic 不变、ReKernel 无需重装；
+          # 防检测伪装由 SUSFS uname 负责，如需手写原厂串可通过 KERNEL_RELEASE 输入覆盖。
           if [ -n "$KERNEL_RELEASE" ]; then
             RELEASE="$KERNEL_RELEASE"
           else
-            RELEASE="$(make -s kernelversion)-android15-8-o-g${SRC_HASH}-4k"
-            echo "::warning::没有填 KERNEL_RELEASE，使用默认值 $RELEASE。建议填写手机 uname -r 的输出，和原厂一致最稳妥。"
+            RELEASE="$(make -s kernelversion)-android15-8-o-Sakura-${SAKURA_SERIES}-4k"
           fi
           printf '#!/bin/sh\necho "%s"\n' "$RELEASE" > scripts/setlocalversion
           chmod +x scripts/setlocalversion
