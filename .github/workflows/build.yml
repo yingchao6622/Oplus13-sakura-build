@@ -77,6 +77,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' || vars.SRC_REPO != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
@@ -546,6 +547,7 @@ jobs:
 
   # 日志采集 App：和内核并行编译，发版时附到同一个 Release
   apk:
+    if: github.event_name == 'workflow_dispatch' || vars.SRC_REPO != ''
     uses: ./.github/workflows/logcollector.yml
     secrets: inherit
     with:
