@@ -223,6 +223,13 @@ jobs:
             exit 1
           fi
           echo "SUSFS: $(grep -o 'SUSFS_VERSION "[^"]*"' include/linux/susfs.h)"
+          # SUSFS 后置补丁（依赖 SUSFS 新增文件与符号，如隐藏 adbd / jdwp-control socket）
+          if compgen -G "$GITHUB_WORKSPACE/patches/post-susfs/*.patch" > /dev/null; then
+            for p in "$GITHUB_WORKSPACE"/patches/post-susfs/*.patch; do
+              echo "应用 SUSFS 后置补丁: $(basename "$p")"
+              git apply --verbose "$p" || { echo "::error::$(basename "$p") 应用失败"; exit 1; }
+            done
+          fi
 
       - name: 集成 Baseband-Guard（防砖分区保护 LSM）
         working-directory: ws/kernel_platform/common
@@ -271,12 +278,35 @@ jobs:
           PAHOLE="$KP/prebuilts/kernel-build-tools/linux-x86/bin/pahole"
           [ -x "$PAHOLE" ] || PAHOLE=$(command -v pahole)
           clang --version | head -1
+          # Clang MLGO（ThinLTO 代码生成在 ld.lld 链接期完成，先探测工具链是否内嵌 AOT regalloc 模型）
+          MLGO_WRAP_DIR="$RUNNER_TEMP/mlgo-bin"
+          rm -rf "$MLGO_WRAP_DIR"
+          REAL_LLD="$(command -v ld.lld)"
+          printf 'int mlgo_probe(int a, int b) { return a + b; }\n' > "$RUNNER_TEMP/mlgo_probe.c"
+          if clang --target=aarch64-linux-gnu -O2 -flto=thin -fuse-ld=lld -nostdlib -shared \
+               "$RUNNER_TEMP/mlgo_probe.c" -o /dev/null \
+               -Wl,-mllvm=-regalloc-enable-advisor=release 2>"$RUNNER_TEMP/mlgo_probe.err"; then
+            mkdir -p "$MLGO_WRAP_DIR"
+            cat > "$MLGO_WRAP_DIR/ld.lld" <<EOF
+          #!/bin/sh
+          case " \$* " in
+            *" --version "*|*" -v "*|*" -V "*) exec "$REAL_LLD" "\$@" ;;
+            *) exec "$REAL_LLD" -mllvm=-regalloc-enable-advisor=release "\$@" ;;
+          esac
+          EOF
+            chmod +x "$MLGO_WRAP_DIR/ld.lld"
+            export PATH="$MLGO_WRAP_DIR:$PATH"
+            echo "MLGO regalloc advisor 已启用（ThinLTO 链接期）"
+          else
+            echo "MLGO 不可用（跳过）: $(head -n 2 "$RUNNER_TEMP/mlgo_probe.err" | tr '\n' ' ')"
+          fi
+          rm -f "$RUNNER_TEMP/mlgo_probe.c" "$RUNNER_TEMP/mlgo_probe.err"
           # ccache：编译器每次重新下载，mtime 会变，所以按 clang 版本号判断编译器是否相同
           export CCACHE_DIR="$HOME/.ccache" CCACHE_MAXSIZE=4G CCACHE_COMPRESS=1 \
             CCACHE_COMPILERCHECK="string:$CLANG_VERSION" CCACHE_BASEDIR="$GITHUB_WORKSPACE" \
             CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime,file_stat_matches
           ccache -z >/dev/null
-          MAKE_ARGS=(O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CC="ccache clang" HOSTCC="ccache clang" PAHOLE="$PAHOLE" KBUILD_BUILD_USER=build-user KBUILD_BUILD_HOST=build-host KCFLAGS="-Wno-error")
+          MAKE_ARGS=(O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CC="ccache clang" HOSTCC="ccache clang" PAHOLE="$PAHOLE" KBUILD_BUILD_USER=kleaf KBUILD_BUILD_HOST=build-host KCFLAGS="-Wno-error")
           make "${MAKE_ARGS[@]}" gki_defconfig
           # 合并 configs/ 下的配置片段（后续步骤用）
           if compgen -G "$GITHUB_WORKSPACE/configs/*.config" > /dev/null; then
@@ -503,6 +533,12 @@ jobs:
           for rk in rekernel_out/*.zip; do
             [ -f "$rk" ] && ASSETS+=("$rk")
           done
+          : > SHA256SUMS.txt
+          for a in "${ASSETS[@]}"; do
+            (cd "$(dirname "$a")" && sha256sum "$(basename "$a")") >> SHA256SUMS.txt
+          done
+          sort -k2 SHA256SUMS.txt -o SHA256SUMS.txt
+          ASSETS+=(SHA256SUMS.txt)
           gh release create "$TAG" "${ASSETS[@]}" \
             --repo "$GITHUB_REPOSITORY" --title "Sakura Kernel $TAG" --notes-file "$NOTES" $PRE
 

@@ -73,6 +73,14 @@ jobs:
             [ -f "$rk" ] && ASSETS+=("$rk")
           done
 
+          # 生成 SHA256SUMS.txt（仅文件名，方便下载目录直接 sha256sum -c 校验）
+          : > "$STAGE/SHA256SUMS.txt"
+          for a in "${ASSETS[@]}"; do
+            (cd "$(dirname "$a")" && sha256sum "$(basename "$a")") >> "$STAGE/SHA256SUMS.txt"
+          done
+          sort -k2 "$STAGE/SHA256SUMS.txt" -o "$STAGE/SHA256SUMS.txt"
+          ASSETS+=("$STAGE/SHA256SUMS.txt")
+
           PRE=""
           case "$TAG" in *-*) PRE="--prerelease" ;; esac
 
