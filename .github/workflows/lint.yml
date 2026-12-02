@@ -1,0 +1,51 @@
+name: 轻量自检（不编译）
+
+# 只拉私有源码仓 dev 分支并运行 scripts/lint_repo.sh，几十秒完成，不编内核。
+# 跨仓库的 push 无法直接触发本工作流，因此：每 3 小时巡检 dev 最新提交（同一提交只检一次）+ 手动触发。
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      SRC_REF:
+        description: "要检查的源码分支或完整 SHA（默认 dev）"
+        required: false
+        default: "dev"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lint
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    if: vars.SRC_REPO != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: 检出源码
+        id: src
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ vars.SRC_REPO }}
+          ref: ${{ inputs.SRC_REF || 'dev' }}
+          token: ${{ secrets.SRC_TOKEN }}
+          persist-credentials: false
+
+      - name: 同一提交已检过则跳过（仅定时触发）
+        id: seen
+        if: github.event_name == 'schedule'
+        uses: actions/cache@v4
+        with:
+          path: .lint-seen
+          key: lint-ok-${{ steps.src.outputs.commit }}
+
+      - name: 运行仓库自检
+        if: steps.seen.outputs.cache-hit != 'true'
+        run: bash scripts/lint_repo.sh
+
+      - name: 记录已通过的提交
+        if: github.event_name == 'schedule' && steps.seen.outputs.cache-hit != 'true'
+        run: echo ok > .lint-seen
