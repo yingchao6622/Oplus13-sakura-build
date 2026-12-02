@@ -65,6 +65,16 @@ jobs:
           done
           [ ${#ASSETS[@]} -gt 0 ] || { echo "::error::Run $RUN_ID 中没有找到 Sakura-OnePlus13-* 产物"; exit 1; }
 
+          # 如存在 tools/sakurad，静态交叉编译 ARM64 守护打入 modules/sakura/bin/sakurad
+          if [ -f tools/sakurad/Makefile ]; then
+            command -v aarch64-linux-gnu-gcc >/dev/null 2>&1 || { sudo apt-get update -qq && sudo apt-get install -y -qq gcc-aarch64-linux-gnu; }
+            make -C tools/sakurad arm64
+            mkdir -p modules/sakura/bin
+            cp tools/sakurad/sakurad-arm64 modules/sakura/bin/sakurad
+            chmod 0755 modules/sakura/bin/sakurad
+            ls -lh modules/sakura/bin/sakurad
+          fi
+
           # 打包 modules/ 下的 KSU 模块
           for d in modules/*/; do
             [ -f "$d/module.prop" ] || continue
