@@ -15,6 +15,10 @@ on:
         description: "拉取发版说明与模块的源码分支或提交（默认 main）"
         required: false
         default: "main"
+      APK_RUN_ID:
+        description: "可选：覆盖 logcollector-apk 的 logcollector.yml 运行 ID（热更新模块/APK 免重编内核）"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -37,6 +41,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ inputs.RUN_ID }}
+          APK_RUN_ID: ${{ inputs.APK_RUN_ID }}
           TAG: ${{ inputs.RELEASE_TAG }}
         run: |
           NOTES="release/$TAG.md"
@@ -44,6 +49,10 @@ jobs:
 
           STAGE=$(mktemp -d)
           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" -D "$STAGE"
+          if [ -n "$APK_RUN_ID" ]; then
+            rm -rf "$STAGE/logcollector-apk"
+            gh run download "$APK_RUN_ID" --repo "$GITHUB_REPOSITORY" -n logcollector-apk -D "$STAGE/logcollector-apk"
+          fi
           ls -la "$STAGE"
 
           ASSETS=()
@@ -85,6 +94,17 @@ jobs:
           case "$TAG" in *-*) PRE="--prerelease" ;; esac
 
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # 清理已被新版本取代的旧模块 / 旧 APK 资产
+            NEW_NAMES=$(printf '%s\n' "${ASSETS[@]}" | xargs -n1 basename)
+            for old in $(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name'); do
+              case "$old" in
+                sakura-*.zip|oplus13-logcollector-*.apk)
+                  if ! printf '%s\n' "$NEW_NAMES" | grep -Fxq "$old"; then
+                    gh release delete-asset "$TAG" "$old" --repo "$GITHUB_REPOSITORY" -y || true
+                  fi
+                  ;;
+              esac
+            done
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Sakura Kernel $TAG" --notes-file "$NOTES"
             gh release upload "$TAG" "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
           else
