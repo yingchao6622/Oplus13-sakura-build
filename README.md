@@ -1,8 +1,19 @@
-# Sakura Kernel · OnePlus 13 (`sm8750`)
+# Sakura Kernel · OnePlus 13 / 13T (`sm8750`)
 
-面向一加 13（`PJZ110` / `CPH2649` / `CPH2653` / `CPH2655`，ColorOS / OxygenOS 16 & 17，GKI `android15-6.6`）的日用省电、内存压缩与后台保活内核公开编译/发版仓库。
+面向一加 13（`PJZ110` / `CPH2649` / `CPH2653` / `CPH2655`）与一加 13T（`PKX110`，代号 `pagani`，设备名 `OP60F5L1`；仅稳定版），ColorOS / OxygenOS 16 & 17，GKI `android15-6.6`）的日用省电、内存压缩与后台保活内核公开编译/发版仓库。
 
 > 下载请前往 [Releases](../../releases)。
+
+## 版本选择
+
+| 通道 | 版本 | 机型 | 说明 |
+|---|---|---|---|
+| **稳定版（推荐日用）** | [`v0.2.0`](../../releases/tag/v0.2.0) | 13 / 13T **分开出包** | 内容同 `v0.2.0-beta3`，**不含** `beta4` 起的 NAP / Cambyses / CASS / Vorpal / Reflex 调速器与 `sakurad`，息屏不重启；在 `stable/v0.2` 分支编译 |
+| 测试版 | `v0.2.0-beta*`（Pre-release） | 仅 13 | 新调速器、自适应引擎等实验功能，在 `main` 分支编译 |
+
+- **13T 用户**只刷 `Sakura-OnePlus13T-*.zip`（13T 官方源码分支 `oneplus/sm8750_b_16.0.0_oneplus_13t` 编译，只放行 13T）；13 用户只刷 `Sakura-OnePlus13-*.zip`。13T 与 13 的官方 common 源码树相同，KMI 一致。
+- **`ReKernelX` / `ReKernel`、`sakura` 模块、日志 App 13 / 13T 通用**，Release 里只放一份（两台编出的 `.ko` 逐字节相同）。
+- **从 `beta4`–`beta7` 回到稳定版**：刷入稳定版内核包，再覆盖安装 `sakura-v3.8.zip`（降级去掉 `sakurad`，配置保留）；内核名同为 `6.6.143-android15-8-o-Sakura-v0.2-4k`，`ReKernel` 无需重装。
 
 ## 核心特性
 
@@ -20,7 +31,7 @@
 
 1. **首次刷入**：
    - 务必先备份原厂 `boot.img`（出问题可随时 `fastboot flash boot boot.img` 回退）。
-   - 使用 Kernel Flasher 或 BakaSU/KernelSU 刷入 `Sakura-OnePlus13-*.zip`，重启即可（**无需清空 data**）。
+   - 使用 Kernel Flasher 或 BakaSU/KernelSU 刷入对应机型的 `Sakura-OnePlus13-*.zip` 或 `Sakura-OnePlus13T-*.zip`，重启即可（**无需清空 data**）。
    - 按需在管理器中刷入 `sakura-v*.zip` 与对应墓碑模块（`ReKernelX` 与 `ReKernel` 二选一，**切勿同时安装**）。
 2. **版本升级（是否需要重装模块？）**：
    - **内核包**：直接覆盖刷入新版本 `Sakura-OnePlus13-*.zip`。
@@ -32,6 +43,7 @@
 ## CI 编译与发版说明
 
 - **编译**：Actions →「编译内核 (OnePlus 13)」→ Run workflow，`SRC_REF` 填要编译的分支或提交（`main` / `dev`），`RELEASE_TAG` 留空只编译。
+- **稳定版（13 / 13T）**：在 `stable/v0.2` 分支上 Run workflow，`DEVICE` 选 `13` 或 `13T`（13T 自动改用 `oneplus_13t_b.xml` 与 `_oneplus_13t` 源码分支，产物名带 `13T`、只放行 13T；`ReKernel` 与模块只随 13 发一次）。两台用同一个 `RELEASE_TAG` 各跑一次，后完成的一次会追加到同一个 Release 并合并 `SHA256SUMS.txt`（建议等 13 的 Release 建好再跑 13T）。`TIDY_RELEASE` 只整理已发布的 Release（删 13T 的 ReKernel、重写校验清单、按 `release/<tag>.md` 更新说明），不编译。
 - **快速补发 Release**：Actions →「从已有构建补发 Release」填入已通过 CI 的 `RUN_ID` 与 `RELEASE_TAG`。
 - **上游自动巡检**：每周一定时检查 Google ACK 新 tag 与一加官方 `sm8750` 新分支。
 - 所需仓库配置：Actions secret `SRC_TOKEN`、Actions variable `SRC_REPO`。
