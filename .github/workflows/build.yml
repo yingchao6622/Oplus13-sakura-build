@@ -35,6 +35,11 @@ on:
         description: "发版 tag（如 v0.1.0-beta1，需有 release/<tag>.md；留空只编译不发版）。会在当前提交上新建该 tag"
         required: false
         default: ""
+      TIDY_RELEASE:
+        description: "只整理已发布的 RELEASE_TAG（删 13T 的 ReKernel 文件、重写 SHA256SUMS、按 release/<tag>.md 更新说明），不编译"
+        required: false
+        type: boolean
+        default: false
       MEMCOMP_COMPRESSOR:
         description: "memcomp 默认压缩算法"
         required: false
@@ -87,7 +92,7 @@ permissions:
 
 jobs:
   build:
-    if: github.event_name == 'workflow_dispatch' || vars.SRC_REPO != ''
+    if: (github.event_name == 'workflow_dispatch' || vars.SRC_REPO != '') && !inputs.TIDY_RELEASE
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
@@ -442,7 +447,7 @@ jobs:
           rm -f "$MODDIR/.boot"
           EOF
           chmod 0755 "$RK_MOD/customize.sh" "$RK_MOD/post-fs-data.sh"
-          RK_ZIP="ReKernel-OnePlus${DEVICE}-${RELEASE}.zip"
+          RK_ZIP="ReKernel-OnePlus13-${RELEASE}.zip"
           (cd "$RK_MOD" && zip -r9 "$GITHUB_WORKSPACE/rekernel_out/$RK_ZIP" .)
 
           # 2. myflavor/ReKernel-X v1.6（rekernel_x2 协议 + free-async，供 NoActive 专用）
@@ -497,7 +502,7 @@ jobs:
           rm -f "$MODDIR/.boot"
           EOF
           chmod 0755 "$RKX_MOD/customize.sh" "$RKX_MOD/post-fs-data.sh"
-          RKX_ZIP="ReKernelX-OnePlus${DEVICE}-${RELEASE}.zip"
+          RKX_ZIP="ReKernelX-OnePlus13-${RELEASE}.zip"
           (cd "$RKX_MOD" && zip -r9 "$GITHUB_WORKSPACE/rekernel_out/$RKX_ZIP" .)
           ls -lh "$GITHUB_WORKSPACE/rekernel_out/"
 
@@ -556,6 +561,7 @@ jobs:
             ASSETS+=("$ID-$VER.zip")
           done
           for rk in rekernel_out/*.zip; do
+            [ "$DEVICE" = 13T ] && break   # ReKernel 的 .ko 与机型无关（13/13T 逐字节相同），只随 13 的包发一次
             [ -f "$rk" ] && ASSETS+=("$rk")
           done
           : > SHA256SUMS.txt
@@ -576,7 +582,7 @@ jobs:
 
   # 日志采集 App：和内核并行编译，发版时附到同一个 Release
   apk:
-    if: github.event_name == 'workflow_dispatch' || vars.SRC_REPO != ''
+    if: (github.event_name == 'workflow_dispatch' || vars.SRC_REPO != '') && !inputs.TIDY_RELEASE
     uses: ./.github/workflows/logcollector.yml
     secrets: inherit
     with:
@@ -598,3 +604,35 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.RELEASE_TAG }}
         run: gh release upload "$TAG" apk/*.apk --repo "$GITHUB_REPOSITORY" --clobber
+
+  # 整理已发布的 Release：v0.2.0 曾给 13T 单独上传过与 13 逐字节相同的 ReKernel 模块，删掉并重写校验清单
+  tidy-release:
+    if: github.event_name == 'workflow_dispatch' && inputs.TIDY_RELEASE && inputs.RELEASE_TAG != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: ${{ vars.SRC_REPO || github.repository }}
+          ref: ${{ vars.SRC_REPO && (inputs.SRC_REF || 'main') || '' }}
+          token: ${{ vars.SRC_REPO && secrets.SRC_TOKEN || github.token }}
+          persist-credentials: false
+      - name: 删 13T ReKernel、重写 SHA256SUMS、更新说明
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.RELEASE_TAG }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for a in $(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' | grep -E '^ReKernelX?-OnePlus13T-' || true); do
+            echo "删除 $a"
+            gh release delete-asset "$TAG" "$a" --repo "$REPO" --yes
+          done
+          gh release download "$TAG" --repo "$REPO" -p SHA256SUMS.txt -O SHA256SUMS.txt --clobber
+          grep -vE '  ReKernelX?-OnePlus13T-' SHA256SUMS.txt > sums.new || true
+          mv sums.new SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt --repo "$REPO" --clobber
+          [ -f "release/$TAG.md" ] && gh release edit "$TAG" --repo "$REPO" --notes-file "release/$TAG.md"
+          gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name'
