@@ -1,4 +1,5 @@
 name: 编译内核 (OnePlus 13)
+run-name: 编译内核 (OnePlus ${{ inputs.DEVICE || '13' }})
 
 on:
   push:
@@ -14,10 +15,18 @@ on:
         description: "合并到哪个 Google ACK 上游 tag（填 none 不合并）"
         required: false
         default: "android15-6.6-2026-10_r4"
+      DEVICE:
+        description: "机型：13 或 13T（13T 用 oneplus_13t_b.xml 与 _oneplus_13t 源码分支，产物名带 13T）"
+        required: false
+        type: choice
+        options:
+          - "13"
+          - "13T"
+        default: "13"
       SOURCE_BRANCH:
-        description: "官方源码分支"
-        required: true
-        default: "oneplus/sm8750_b_16.0.0_oneplus_13"
+        description: "官方源码分支（留空按机型自动选）"
+        required: false
+        default: ""
       SRC_REF:
         description: "在公开编译仓库里运行时：拉私有仓库的哪个分支或提交（main / dev / 提交号）；在私有仓库里运行时忽略"
         required: false
@@ -46,14 +55,15 @@ on:
       - "kmi/**"
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.ref }}-${{ inputs.DEVICE || '13' }}
   cancel-in-progress: true
 
 env:
   MANIFEST_URL: https://github.com/OnePlusOSS/kernel_manifest
   MANIFEST_BRANCH: oneplus/sm8750
-  MANIFEST_FILE: oneplus_13_b.xml
-  SOURCE_BRANCH: ${{ inputs.SOURCE_BRANCH || 'oneplus/sm8750_b_16.0.0_oneplus_13' }}
+  DEVICE: ${{ inputs.DEVICE || '13' }}
+  MANIFEST_FILE: ${{ inputs.DEVICE == '13T' && 'oneplus_13t_b.xml' || 'oneplus_13_b.xml' }}
+  SOURCE_BRANCH: ${{ inputs.SOURCE_BRANCH || (inputs.DEVICE == '13T' && 'oneplus/sm8750_b_16.0.0_oneplus_13t' || 'oneplus/sm8750_b_16.0.0_oneplus_13') }}
   SAKURA_SERIES: v0.2
   KERNEL_RELEASE: ${{ inputs.KERNEL_RELEASE }}
   ACK_TAG: ${{ inputs.ACK_TAG || 'android15-6.6-2026-10_r4' }}
@@ -432,7 +442,7 @@ jobs:
           rm -f "$MODDIR/.boot"
           EOF
           chmod 0755 "$RK_MOD/customize.sh" "$RK_MOD/post-fs-data.sh"
-          RK_ZIP="ReKernel-OnePlus13-${RELEASE}.zip"
+          RK_ZIP="ReKernel-OnePlus${DEVICE}-${RELEASE}.zip"
           (cd "$RK_MOD" && zip -r9 "$GITHUB_WORKSPACE/rekernel_out/$RK_ZIP" .)
 
           # 2. myflavor/ReKernel-X v1.6（rekernel_x2 协议 + free-async，供 NoActive 专用）
@@ -487,7 +497,7 @@ jobs:
           rm -f "$MODDIR/.boot"
           EOF
           chmod 0755 "$RKX_MOD/customize.sh" "$RKX_MOD/post-fs-data.sh"
-          RKX_ZIP="ReKernelX-OnePlus13-${RELEASE}.zip"
+          RKX_ZIP="ReKernelX-OnePlus${DEVICE}-${RELEASE}.zip"
           (cd "$RKX_MOD" && zip -r9 "$GITHUB_WORKSPACE/rekernel_out/$RKX_ZIP" .)
           ls -lh "$GITHUB_WORKSPACE/rekernel_out/"
 
@@ -496,8 +506,19 @@ jobs:
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3 ak3
           rm -rf ak3/.git ak3/.github ak3/modules ak3/patch ak3/ramdisk ak3/README.md
           cp anykernel/anykernel.sh ak3/anykernel.sh
+          # 13 和 13T 分开出包：只放行本机型
+          case "$DEVICE" in
+            13T) NAMES="OP60F5L1 pagani PKX110" ;;
+            *)   NAMES="OP5D0DL1 OP5D55L1 dodge PJZ110 CPH2649 CPH2653 CPH2655" ;;
+          esac
+          sed -i '/^device\.name[0-9]*=/d' ak3/anykernel.sh
+          i=0; LINES=""
+          for n in $NAMES; do i=$((i+1)); LINES="${LINES}device.name$i=$n\n"; done
+          sed -i "s/^do\.cleanuponabort=.*/&\n${LINES%\\n}/" ak3/anykernel.sh
+          sed -i "s/^kernel\.string=.*/kernel.string=Sakura Kernel for OnePlus $DEVICE/" ak3/anykernel.sh
+          grep -E '^(kernel\.string|device\.name)' ak3/anykernel.sh
           cp ws/kernel_platform/common/out/arch/arm64/boot/Image ak3/Image
-          echo "ZIP_NAME=Sakura-OnePlus13-${RELEASE}-$(date +%Y%m%d)" >> "$GITHUB_ENV"
+          echo "ZIP_NAME=Sakura-OnePlus${DEVICE}-${RELEASE}-$(date +%Y%m%d)" >> "$GITHUB_ENV"
 
       - name: 上传刷机包
         uses: actions/upload-artifact@v6
@@ -527,6 +548,7 @@ jobs:
           # modules/ 下每个带 module.prop 的文件夹打包成 <id>-<version>.zip
           ASSETS=("$ZIP_NAME.zip")
           for d in modules/*/; do
+            [ "$DEVICE" = 13T ] && break   # 模块与机型无关，只随 13 的包发一次
             [ -f "$d/module.prop" ] || continue
             ID=$(grep '^id=' "$d/module.prop" | cut -d= -f2)
             VER=$(grep '^version=' "$d/module.prop" | cut -d= -f2)
@@ -542,8 +564,15 @@ jobs:
           done
           sort -k2 SHA256SUMS.txt -o SHA256SUMS.txt
           ASSETS+=(SHA256SUMS.txt)
-          gh release create "$TAG" "${ASSETS[@]}" \
-            --repo "$GITHUB_REPOSITORY" --title "Sakura Kernel $TAG" --notes-file "$NOTES" $PRE
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # 另一机型已建好同一个 Release：追加本机型文件，合并校验清单
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p SHA256SUMS.txt -O old-sums.txt --clobber || : > old-sums.txt
+            cat old-sums.txt SHA256SUMS.txt | sort -k2 -u -o SHA256SUMS.txt
+            gh release upload "$TAG" "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" "${ASSETS[@]}" \
+              --repo "$GITHUB_REPOSITORY" --title "Sakura Kernel $TAG" --notes-file "$NOTES" $PRE
+          fi
 
   # 日志采集 App：和内核并行编译，发版时附到同一个 Release
   apk:
@@ -555,7 +584,7 @@ jobs:
 
   apk-release:
     needs: [build, apk]
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.RELEASE_TAG != '')
+    if: (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.RELEASE_TAG != '')) && inputs.DEVICE != '13T'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
