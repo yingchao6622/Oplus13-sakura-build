@@ -1,4 +1,5 @@
 name: 编译内核 (OnePlus 13)
+run-name: 编译内核 (OnePlus 13${{ inputs.ROOT == 'none' && ' noroot' || '' }})
 
 on:
   push:
@@ -18,6 +19,14 @@ on:
         description: "官方源码分支"
         required: true
         default: "oneplus/sm8750_b_16.0.0_oneplus_13"
+      ROOT:
+        description: "root：bakasu = 集成 BakaSU + SUSFS + NoMount（默认）；none = 不带 root 的 noroot 包（不集成 BakaSU/SUSFS/Baseband-Guard/NoMount，其余改动不变，产物名带 -noroot，只发内核包）"
+        required: false
+        type: choice
+        options:
+          - bakasu
+          - none
+        default: bakasu
       SRC_REF:
         description: "在公开编译仓库里运行时：拉私有仓库的哪个分支或提交（main / dev / 提交号）；在私有仓库里运行时忽略"
         required: false
@@ -46,13 +55,15 @@ on:
       - "kmi/**"
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.ref }}-${{ inputs.ROOT || 'bakasu' }}
   cancel-in-progress: true
 
 env:
   MANIFEST_URL: https://github.com/OnePlusOSS/kernel_manifest
   MANIFEST_BRANCH: oneplus/sm8750
   MANIFEST_FILE: oneplus_13_b.xml
+  # noroot 包：跳过 BakaSU/SUSFS/Baseband-Guard/NoMount，不合并 configs/ksu.config
+  NOROOT: ${{ inputs.ROOT == 'none' && 'true' || 'false' }}
   SOURCE_BRANCH: ${{ inputs.SOURCE_BRANCH || 'oneplus/sm8750_b_16.0.0_oneplus_13' }}
   SAKURA_SERIES: v0.2
   KERNEL_RELEASE: ${{ inputs.KERNEL_RELEASE }}
@@ -67,6 +78,9 @@ env:
   SUSFS_REF: 27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5
   BBG_REPO: https://github.com/vc-teahouse/Baseband-guard
   BBG_REF: 48d9fdea643bcb41d204541400e9d8656b97a54f
+  # NoMount：内核层 VFS 路径重定向（无挂载加载模块），v2.3.1；内核部分 GPLv2，自包含 fs/nomount
+  NOMOUNT_REPO: https://github.com/maxsteeel/nomount
+  NOMOUNT_REF: dcd77d03e9912f397a586d7da81694d1628f170e
   REKERNEL_REPO: https://github.com/Sakion-Team/Re-Kernel
   REKERNEL_REF: ac08296174d7fb2801c0eee1084f067a34f8a0fe
   REKERNELX_REPO: https://github.com/myflavor/ReKernel-X
@@ -198,6 +212,7 @@ jobs:
           fi
 
       - name: 集成 BakaSU 和 SUSFS
+        if: env.NOROOT != 'true'
         working-directory: ws/kernel_platform
         run: |
           # BakaSU 用 git 提交数算版本号，所以要完整克隆
@@ -234,6 +249,7 @@ jobs:
           fi
 
       - name: 集成 Baseband-Guard（防砖分区保护 LSM）
+        if: env.NOROOT != 'true'
         working-directory: ws/kernel_platform/common
         run: |
           rm -rf Baseband-guard
@@ -244,6 +260,29 @@ jobs:
           [ -e security/baseband-guard/Kconfig ] && grep -q 'baseband-guard' security/Makefile && grep -q 'security/baseband-guard/Kconfig' security/Kconfig \
             || { echo "::error::Baseband-Guard 集成未完成"; exit 1; }
           echo "Baseband-Guard: $(git -C Baseband-guard rev-parse --short HEAD)"
+
+      - name: 集成 NoMount（无挂载模块加载，默认休眠）
+        if: env.NOROOT != 'true'
+        working-directory: ws/kernel_platform/common
+        run: |
+          # 自包含在 fs/nomount，只改 fs/Kconfig 和 fs/Makefile，不打 namei/readdir 等核心文件，不改结构体和导出符号。
+          # 不装 NoMount 元模块时没有任何规则，什么都不接管；与 SUSFS 互不依赖。
+          rm -rf ../nomount fs/nomount
+          git clone -q "$NOMOUNT_REPO" ../nomount
+          git -C ../nomount checkout -q "$NOMOUNT_REF"
+          cp -r ../nomount/kernel/src fs/nomount
+          grep -q 'CONFIG_NOMOUNT' fs/Makefile || printf '\nobj-$(CONFIG_NOMOUNT) += nomount/\n' >> fs/Makefile
+          if ! grep -q 'fs/nomount/Kconfig' fs/Kconfig; then
+            # 插在 fs/Kconfig 最后一个 endmenu 之前（和上游 setup.sh 一致）
+            awk '/^endmenu/{l=NR} {a[NR]=$0} END{for(i=1;i<=NR;i++){if(i==l)print "source \"fs/nomount/Kconfig\"";print a[i]}}' fs/Kconfig > fs/Kconfig.tmp && mv fs/Kconfig.tmp fs/Kconfig
+          fi
+          grep -q 'fs/nomount/Kconfig' fs/Kconfig || { echo "::error::NoMount Kconfig 未接入"; exit 1; }
+          # /proc/config.gz 脱敏（75 号补丁）也过滤 NOMOUNT 行
+          if grep -q 'CONFIG_(KSU|SUSFS|BBG)' kernel/Makefile; then
+            sed -i 's/CONFIG_(KSU|SUSFS|BBG)/CONFIG_(KSU|SUSFS|BBG|NOMOUNT)/; s/(KernelSU|SUSFS|Baseband Security Guard)/(KernelSU|SUSFS|Baseband Security Guard|NoMount)/' kernel/Makefile
+            grep -q 'BBG|NOMOUNT' kernel/Makefile || { echo "::error::config.gz 脱敏规则未加上 NOMOUNT"; exit 1; }
+          fi
+          echo "NoMount: $(git -C ../nomount describe --tags --always) ($NOMOUNT_REF)"
 
       - name: 设置内核版本号
         working-directory: ws/kernel_platform/common
@@ -311,10 +350,18 @@ jobs:
           ccache -z >/dev/null
           MAKE_ARGS=(O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CC="ccache clang" HOSTCC="ccache clang" PAHOLE="$PAHOLE" KBUILD_BUILD_USER=kleaf KBUILD_BUILD_HOST=build-host KCFLAGS="-Wno-error")
           make "${MAKE_ARGS[@]}" gki_defconfig
-          # 合并 configs/ 下的配置片段（后续步骤用）
-          if compgen -G "$GITHUB_WORKSPACE/configs/*.config" > /dev/null; then
-            scripts/kconfig/merge_config.sh -m -O out out/.config "$GITHUB_WORKSPACE"/configs/*.config
+          # 合并 configs/ 下的配置片段（后续步骤用）；noroot 包不合并 ksu.config（KSU/SUSFS/BBG）
+          FRAGS=()
+          for frag in "$GITHUB_WORKSPACE"/configs/*.config; do
+            [ -f "$frag" ] || continue
+            [ "$NOROOT" = true ] && [ "$(basename "$frag")" = ksu.config ] && continue
+            FRAGS+=("$frag")
+          done
+          if [ ${#FRAGS[@]} -gt 0 ]; then
+            scripts/kconfig/merge_config.sh -m -O out out/.config "${FRAGS[@]}"
           fi
+          # NoMount 内置（root 包才有；noroot 包没有元模块可用，不编）
+          [ "$NOROOT" = true ] || scripts/config --file out/.config -e NOMOUNT
           # ThinLTO 编译更快，对运行性能影响很小
           scripts/config --file out/.config -d LTO_CLANG_FULL -e LTO_CLANG_THIN
           # AutoFDO：用谷歌随源码提供的性能采样数据优化热点代码，和原厂编译方式一致
@@ -332,8 +379,8 @@ jobs:
             make "${MAKE_ARGS[@]}" olddefconfig
           fi
           # 确认 configs/ 里的配置片段真的生效（依赖不满足时 olddefconfig 会悄悄丢掉）
-          if compgen -G "$GITHUB_WORKSPACE/configs/*.config" > /dev/null; then
-            for frag in "$GITHUB_WORKSPACE"/configs/*.config; do
+          if [ ${#FRAGS[@]} -gt 0 ]; then
+            for frag in "${FRAGS[@]}"; do
               grep -E '^(CONFIG_[A-Z0-9_]+=|# CONFIG_[A-Z0-9_]+ is not set)' "$frag" | while read -r line; do
                 grep -qxF "$line" out/.config || { echo "::error::配置没有生效: $line（$(basename "$frag")）"; exit 1; }
               done
@@ -345,6 +392,13 @@ jobs:
           make "${MAKE_ARGS[@]}" -j"$(nproc)" Image
           strings out/arch/arm64/boot/Image | grep -m1 "Linux version"
           grep -E "^CONFIG_(MEMCOMP|ZRAM|ZSMALLOC|CRYPTO_LZ4|CRYPTO_ZSTD|BBG|LSM|MQ_IOSCHED_ADIOS|NET_SCH_CAKE|IP_SET|TMPFS_XATTR)" out/.config || true
+          if [ "$NOROOT" != true ]; then
+            grep -q '^CONFIG_NOMOUNT=y$' out/.config || { echo "::error::CONFIG_NOMOUNT 没有生效"; exit 1; }
+            echo "NoMount：已内置（CONFIG_NOMOUNT=y）"
+          else
+            if grep -qE '^CONFIG_(KSU|KSU_SUSFS|BBG|NOMOUNT)=y' out/.config; then echo "::error::noroot 包里仍有 KSU/SUSFS/BBG/NoMount 配置"; exit 1; fi
+            echo "noroot：未集成 BakaSU / SUSFS / Baseband-Guard / NoMount"
+          fi
           ccache -s
           du -sh out/.thinlto-cache 2>/dev/null || true
 
@@ -497,7 +551,9 @@ jobs:
           rm -rf ak3/.git ak3/.github ak3/modules ak3/patch ak3/ramdisk ak3/README.md
           cp anykernel/anykernel.sh ak3/anykernel.sh
           cp ws/kernel_platform/common/out/arch/arm64/boot/Image ak3/Image
-          echo "ZIP_NAME=Sakura-OnePlus13-${RELEASE}-$(date +%Y%m%d)" >> "$GITHUB_ENV"
+          SUFFIX=""; [ "$NOROOT" = true ] && SUFFIX="-noroot"
+          [ "$NOROOT" = true ] && sed -i "s/^kernel\.string=.*/& (noroot)/" ak3/anykernel.sh
+          echo "ZIP_NAME=Sakura-OnePlus13${SUFFIX}-${RELEASE}-$(date +%Y%m%d)" >> "$GITHUB_ENV"
 
       - name: 上传刷机包
         uses: actions/upload-artifact@v6
@@ -525,7 +581,7 @@ jobs:
           PRE=""
           case "$TAG" in *-*) PRE="--prerelease" ;; esac
           # 如存在 tools/sakurad，静态交叉编译 ARM64 守护打入 modules/sakura/bin/sakurad
-          if [ -f tools/sakurad/Makefile ]; then
+          if [ -f tools/sakurad/Makefile ] && [ "$NOROOT" != true ]; then
             command -v aarch64-linux-gnu-gcc >/dev/null 2>&1 || { sudo apt-get update -qq && sudo apt-get install -y -qq gcc-aarch64-linux-gnu; }
             make -C tools/sakurad arm64
             mkdir -p modules/sakura/bin
@@ -536,6 +592,7 @@ jobs:
           # modules/ 下每个带 module.prop 的文件夹打包成 <id>-<version>.zip
           ASSETS=("$ZIP_NAME.zip")
           for d in modules/*/; do
+            [ "$NOROOT" = true ] && break  # noroot 包只发内核本身，模块随 root 包发
             [ -f "$d/module.prop" ] || continue
             ID=$(grep '^id=' "$d/module.prop" | cut -d= -f2)
             VER=$(grep '^version=' "$d/module.prop" | cut -d= -f2)
@@ -543,6 +600,7 @@ jobs:
             ASSETS+=("$ID-$VER.zip")
           done
           for rk in rekernel_out/*.zip; do
+            [ "$NOROOT" = true ] && break
             [ -f "$rk" ] && ASSETS+=("$rk")
           done
           : > SHA256SUMS.txt
@@ -551,12 +609,19 @@ jobs:
           done
           sort -k2 SHA256SUMS.txt -o SHA256SUMS.txt
           ASSETS+=(SHA256SUMS.txt)
-          gh release create "$TAG" "${ASSETS[@]}" \
-            --repo "$GITHUB_REPOSITORY" --title "Sakura Kernel $TAG" --notes-file "$NOTES" $PRE
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # 同一版本的另一个包（如 noroot）已建好 Release：追加本次文件，合并校验清单
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p SHA256SUMS.txt -O old-sums.txt --clobber || : > old-sums.txt
+            cat old-sums.txt SHA256SUMS.txt | sort -k2 -u -o SHA256SUMS.txt
+            gh release upload "$TAG" "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" "${ASSETS[@]}" \
+              --repo "$GITHUB_REPOSITORY" --title "Sakura Kernel $TAG" --notes-file "$NOTES" $PRE
+          fi
 
   # 日志采集 App：和内核并行编译，发版时附到同一个 Release
   apk:
-    if: github.event_name == 'workflow_dispatch' || vars.SRC_REPO != ''
+    if: (github.event_name == 'workflow_dispatch' || vars.SRC_REPO != '') && inputs.ROOT != 'none'
     uses: ./.github/workflows/logcollector.yml
     secrets: inherit
     with:
@@ -564,7 +629,7 @@ jobs:
 
   apk-release:
     needs: [build, apk]
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.RELEASE_TAG != '')
+    if: (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.RELEASE_TAG != '')) && inputs.ROOT != 'none'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
