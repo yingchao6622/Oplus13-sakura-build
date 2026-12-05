@@ -92,6 +92,9 @@ env:
   SUSFS_REF: 27dd26e169d1ccec7b4d48bb2d157aaa90bb18a5
   BBG_REPO: https://github.com/vc-teahouse/Baseband-guard
   BBG_REF: 48d9fdea643bcb41d204541400e9d8656b97a54f
+  # NoMount：内核层 VFS 路径重定向（无挂载加载模块），v2.3.1；内核部分 GPLv2，自包含 fs/nomount
+  NOMOUNT_REPO: https://github.com/maxsteeel/nomount
+  NOMOUNT_REF: dcd77d03e9912f397a586d7da81694d1628f170e
   REKERNEL_REPO: https://github.com/Sakion-Team/Re-Kernel
   REKERNEL_REF: ac08296174d7fb2801c0eee1084f067a34f8a0fe
   REKERNELX_REPO: https://github.com/myflavor/ReKernel-X
@@ -272,6 +275,29 @@ jobs:
             || { echo "::error::Baseband-Guard 集成未完成"; exit 1; }
           echo "Baseband-Guard: $(git -C Baseband-guard rev-parse --short HEAD)"
 
+      - name: 集成 NoMount（无挂载模块加载，默认休眠）
+        if: env.NOROOT != 'true'
+        working-directory: ws/kernel_platform/common
+        run: |
+          # 自包含在 fs/nomount，只改 fs/Kconfig 和 fs/Makefile，不打 namei/readdir 等核心文件，不改结构体和导出符号。
+          # 不装 NoMount 元模块时没有任何规则，什么都不接管；与 SUSFS 互不依赖。
+          rm -rf ../nomount fs/nomount
+          git clone -q "$NOMOUNT_REPO" ../nomount
+          git -C ../nomount checkout -q "$NOMOUNT_REF"
+          cp -r ../nomount/kernel/src fs/nomount
+          grep -q 'CONFIG_NOMOUNT' fs/Makefile || printf '\nobj-$(CONFIG_NOMOUNT) += nomount/\n' >> fs/Makefile
+          if ! grep -q 'fs/nomount/Kconfig' fs/Kconfig; then
+            # 插在 fs/Kconfig 最后一个 endmenu 之前（和上游 setup.sh 一致）
+            awk '/^endmenu/{l=NR} {a[NR]=$0} END{for(i=1;i<=NR;i++){if(i==l)print "source \"fs/nomount/Kconfig\"";print a[i]}}' fs/Kconfig > fs/Kconfig.tmp && mv fs/Kconfig.tmp fs/Kconfig
+          fi
+          grep -q 'fs/nomount/Kconfig' fs/Kconfig || { echo "::error::NoMount Kconfig 未接入"; exit 1; }
+          # /proc/config.gz 脱敏（75 号补丁）也过滤 NOMOUNT 行
+          if grep -q 'CONFIG_(KSU|SUSFS|BBG)' kernel/Makefile; then
+            sed -i 's/CONFIG_(KSU|SUSFS|BBG)/CONFIG_(KSU|SUSFS|BBG|NOMOUNT)/; s/(KernelSU|SUSFS|Baseband Security Guard)/(KernelSU|SUSFS|Baseband Security Guard|NoMount)/' kernel/Makefile
+            grep -q 'BBG|NOMOUNT' kernel/Makefile || { echo "::error::config.gz 脱敏规则未加上 NOMOUNT"; exit 1; }
+          fi
+          echo "NoMount: $(git -C ../nomount describe --tags --always) ($NOMOUNT_REF)"
+
       - name: 设置内核版本号
         working-directory: ws/kernel_platform/common
         run: |
@@ -348,6 +374,8 @@ jobs:
           if [ ${#FRAGS[@]} -gt 0 ]; then
             scripts/kconfig/merge_config.sh -m -O out out/.config "${FRAGS[@]}"
           fi
+          # NoMount 内置（root 包才有；noroot 包没有元模块可用，不编）
+          [ "$NOROOT" = true ] || scripts/config --file out/.config -e NOMOUNT
           # ThinLTO 编译更快，对运行性能影响很小
           scripts/config --file out/.config -d LTO_CLANG_FULL -e LTO_CLANG_THIN
           # AutoFDO：用谷歌随源码提供的性能采样数据优化热点代码，和原厂编译方式一致
@@ -378,8 +406,12 @@ jobs:
           make "${MAKE_ARGS[@]}" -j"$(nproc)" Image
           strings out/arch/arm64/boot/Image | grep -m1 "Linux version"
           grep -E "^CONFIG_(MEMCOMP|ZRAM|ZSMALLOC|CRYPTO_LZ4|CRYPTO_ZSTD|BBG|LSM|MQ_IOSCHED_ADIOS|NET_SCH_CAKE|IP_SET|TMPFS_XATTR)" out/.config || true
+          if [ "$NOROOT" != true ]; then
+            grep -q '^CONFIG_NOMOUNT=y$' out/.config || { echo "::error::CONFIG_NOMOUNT 没有生效"; exit 1; }
+            echo "NoMount：已内置（CONFIG_NOMOUNT=y）"
+          fi
           if [ "$NOROOT" = true ]; then
-            if grep -qE '^CONFIG_(KSU|KSU_SUSFS|BBG)=y' out/.config; then echo "::error::noroot 包里仍有 KSU/SUSFS/BBG 配置"; exit 1; fi
+            if grep -qE '^CONFIG_(KSU|KSU_SUSFS|BBG|NOMOUNT)=y' out/.config; then echo "::error::noroot 包里仍有 KSU/SUSFS/BBG 配置"; exit 1; fi
             echo "noroot：未集成 BakaSU / SUSFS / Baseband-Guard"
           fi
           ccache -s
