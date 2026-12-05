@@ -1,5 +1,5 @@
 name: 编译内核 (OnePlus 13)
-run-name: 编译内核 (OnePlus ${{ inputs.DEVICE || '13' }})
+run-name: 编译内核 (OnePlus ${{ inputs.DEVICE || '13' }}${{ inputs.ROOT == 'none' && ' noroot' || '' }})
 
 on:
   push:
@@ -23,6 +23,14 @@ on:
           - "13"
           - "13T"
         default: "13"
+      ROOT:
+        description: "root：bakasu = 集成 BakaSU + SUSFS（默认）；none = 不带 root 的 noroot 包（不集成 BakaSU/SUSFS/Baseband-Guard，其余改动不变，产物名带 -noroot）"
+        required: false
+        type: choice
+        options:
+          - bakasu
+          - none
+        default: bakasu
       SOURCE_BRANCH:
         description: "官方源码分支（留空按机型自动选）"
         required: false
@@ -60,13 +68,15 @@ on:
       - "kmi/**"
 
 concurrency:
-  group: build-${{ github.ref }}-${{ inputs.DEVICE || '13' }}
+  group: build-${{ github.ref }}-${{ inputs.DEVICE || '13' }}-${{ inputs.ROOT || 'bakasu' }}
   cancel-in-progress: true
 
 env:
   MANIFEST_URL: https://github.com/OnePlusOSS/kernel_manifest
   MANIFEST_BRANCH: oneplus/sm8750
   DEVICE: ${{ inputs.DEVICE || '13' }}
+  # noroot 包：跳过 BakaSU/SUSFS/Baseband-Guard，不合并 configs/ksu.config
+  NOROOT: ${{ inputs.ROOT == 'none' && 'true' || 'false' }}
   MANIFEST_FILE: ${{ inputs.DEVICE == '13T' && 'oneplus_13t_b.xml' || 'oneplus_13_b.xml' }}
   SOURCE_BRANCH: ${{ inputs.SOURCE_BRANCH || (inputs.DEVICE == '13T' && 'oneplus/sm8750_b_16.0.0_oneplus_13t' || 'oneplus/sm8750_b_16.0.0_oneplus_13') }}
   SAKURA_SERIES: v0.2
@@ -213,6 +223,7 @@ jobs:
           fi
 
       - name: 集成 BakaSU 和 SUSFS
+        if: env.NOROOT != 'true'
         working-directory: ws/kernel_platform
         run: |
           # BakaSU 用 git 提交数算版本号，所以要完整克隆
@@ -249,6 +260,7 @@ jobs:
           fi
 
       - name: 集成 Baseband-Guard（防砖分区保护 LSM）
+        if: env.NOROOT != 'true'
         working-directory: ws/kernel_platform/common
         run: |
           rm -rf Baseband-guard
@@ -326,9 +338,15 @@ jobs:
           ccache -z >/dev/null
           MAKE_ARGS=(O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CC="ccache clang" HOSTCC="ccache clang" PAHOLE="$PAHOLE" KBUILD_BUILD_USER=kleaf KBUILD_BUILD_HOST=build-host KCFLAGS="-Wno-error")
           make "${MAKE_ARGS[@]}" gki_defconfig
-          # 合并 configs/ 下的配置片段（后续步骤用）
-          if compgen -G "$GITHUB_WORKSPACE/configs/*.config" > /dev/null; then
-            scripts/kconfig/merge_config.sh -m -O out out/.config "$GITHUB_WORKSPACE"/configs/*.config
+          # 合并 configs/ 下的配置片段（后续步骤用）；noroot 包不合并 ksu.config（KSU/SUSFS/BBG）
+          FRAGS=()
+          for frag in "$GITHUB_WORKSPACE"/configs/*.config; do
+            [ -f "$frag" ] || continue
+            [ "$NOROOT" = true ] && [ "$(basename "$frag")" = ksu.config ] && continue
+            FRAGS+=("$frag")
+          done
+          if [ ${#FRAGS[@]} -gt 0 ]; then
+            scripts/kconfig/merge_config.sh -m -O out out/.config "${FRAGS[@]}"
           fi
           # ThinLTO 编译更快，对运行性能影响很小
           scripts/config --file out/.config -d LTO_CLANG_FULL -e LTO_CLANG_THIN
@@ -347,8 +365,8 @@ jobs:
             make "${MAKE_ARGS[@]}" olddefconfig
           fi
           # 确认 configs/ 里的配置片段真的生效（依赖不满足时 olddefconfig 会悄悄丢掉）
-          if compgen -G "$GITHUB_WORKSPACE/configs/*.config" > /dev/null; then
-            for frag in "$GITHUB_WORKSPACE"/configs/*.config; do
+          if [ ${#FRAGS[@]} -gt 0 ]; then
+            for frag in "${FRAGS[@]}"; do
               grep -E '^(CONFIG_[A-Z0-9_]+=|# CONFIG_[A-Z0-9_]+ is not set)' "$frag" | while read -r line; do
                 grep -qxF "$line" out/.config || { echo "::error::配置没有生效: $line（$(basename "$frag")）"; exit 1; }
               done
@@ -360,6 +378,10 @@ jobs:
           make "${MAKE_ARGS[@]}" -j"$(nproc)" Image
           strings out/arch/arm64/boot/Image | grep -m1 "Linux version"
           grep -E "^CONFIG_(MEMCOMP|ZRAM|ZSMALLOC|CRYPTO_LZ4|CRYPTO_ZSTD|BBG|LSM|MQ_IOSCHED_ADIOS|NET_SCH_CAKE|IP_SET|TMPFS_XATTR)" out/.config || true
+          if [ "$NOROOT" = true ]; then
+            if grep -qE '^CONFIG_(KSU|KSU_SUSFS|BBG)=y' out/.config; then echo "::error::noroot 包里仍有 KSU/SUSFS/BBG 配置"; exit 1; fi
+            echo "noroot：未集成 BakaSU / SUSFS / Baseband-Guard"
+          fi
           ccache -s
           du -sh out/.thinlto-cache 2>/dev/null || true
 
@@ -523,7 +545,9 @@ jobs:
           sed -i "s/^kernel\.string=.*/kernel.string=Sakura Kernel for OnePlus $DEVICE/" ak3/anykernel.sh
           grep -E '^(kernel\.string|device\.name)' ak3/anykernel.sh
           cp ws/kernel_platform/common/out/arch/arm64/boot/Image ak3/Image
-          echo "ZIP_NAME=Sakura-OnePlus${DEVICE}-${RELEASE}-$(date +%Y%m%d)" >> "$GITHUB_ENV"
+          SUFFIX=""; [ "$NOROOT" = true ] && SUFFIX="-noroot"
+          [ "$NOROOT" = true ] && sed -i "s/^kernel\.string=.*/& (noroot)/" ak3/anykernel.sh
+          echo "ZIP_NAME=Sakura-OnePlus${DEVICE}${SUFFIX}-${RELEASE}-$(date +%Y%m%d)" >> "$GITHUB_ENV"
 
       - name: 上传刷机包
         uses: actions/upload-artifact@v6
@@ -554,6 +578,7 @@ jobs:
           ASSETS=("$ZIP_NAME.zip")
           for d in modules/*/; do
             [ "$DEVICE" = 13T ] && break   # 模块与机型无关，只随 13 的包发一次
+            [ "$NOROOT" = true ] && break  # noroot 包只发内核本身，模块随 root 包发
             [ -f "$d/module.prop" ] || continue
             ID=$(grep '^id=' "$d/module.prop" | cut -d= -f2)
             VER=$(grep '^version=' "$d/module.prop" | cut -d= -f2)
@@ -561,6 +586,7 @@ jobs:
             ASSETS+=("$ID-$VER.zip")
           done
           for rk in rekernel_out/*.zip; do
+            [ "$NOROOT" = true ] && break
             [ "$DEVICE" = 13T ] && break   # ReKernel 的 .ko 与机型无关（13/13T 逐字节相同），只随 13 的包发一次
             [ -f "$rk" ] && ASSETS+=("$rk")
           done
@@ -582,7 +608,7 @@ jobs:
 
   # 日志采集 App：和内核并行编译，发版时附到同一个 Release
   apk:
-    if: (github.event_name == 'workflow_dispatch' || vars.SRC_REPO != '') && !inputs.TIDY_RELEASE
+    if: (github.event_name == 'workflow_dispatch' || vars.SRC_REPO != '') && !inputs.TIDY_RELEASE && inputs.ROOT != 'none'
     uses: ./.github/workflows/logcollector.yml
     secrets: inherit
     with:
@@ -590,7 +616,7 @@ jobs:
 
   apk-release:
     needs: [build, apk]
-    if: (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.RELEASE_TAG != '')) && inputs.DEVICE != '13T'
+    if: (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.RELEASE_TAG != '')) && inputs.DEVICE != '13T' && inputs.ROOT != 'none'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
