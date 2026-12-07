@@ -56,41 +56,47 @@ jobs:
           ls -la "$STAGE"
 
           ASSETS=()
-          # 刷机包目录（artifact 名即压缩包名）
-          for d in "$STAGE"/Sakura-OnePlus13-*/; do
+          IS_13T=false
+          IS_NOROOT=false
+          # 刷机包目录（artifact 名即压缩包名：Sakura-OnePlus13-* / Sakura-OnePlus13T-* / -noroot-*）
+          for d in "$STAGE"/Sakura-OnePlus13*/; do
             [ -d "$d" ] || continue
             name=$(basename "$d")
+            case "$name" in Sakura-OnePlus13T-*) IS_13T=true ;; esac
+            case "$name" in *-noroot-*) IS_NOROOT=true ;; esac
             (cd "$d" && zip -r9 "$STAGE/$name.zip" . -x '.git*')
             ASSETS+=("$STAGE/$name.zip")
           done
-          [ ${#ASSETS[@]} -gt 0 ] || { echo "::error::Run $RUN_ID 中没有找到 Sakura-OnePlus13-* 产物"; exit 1; }
+          [ ${#ASSETS[@]} -gt 0 ] || { echo "::error::Run $RUN_ID 中没有找到 Sakura-OnePlus13* 产物"; exit 1; }
 
-          # 如存在 tools/sakurad，静态交叉编译 ARM64 守护打入 modules/sakura/bin/sakurad
-          if [ -f tools/sakurad/Makefile ]; then
-            command -v aarch64-linux-gnu-gcc >/dev/null 2>&1 || { sudo apt-get update -qq && sudo apt-get install -y -qq gcc-aarch64-linux-gnu; }
-            make -C tools/sakurad arm64
-            mkdir -p modules/sakura/bin
-            cp tools/sakurad/sakurad-arm64 modules/sakura/bin/sakurad
-            chmod 0755 modules/sakura/bin/sakurad
-            ls -lh modules/sakura/bin/sakurad
+          if [ "$IS_13T" != true ] && [ "$IS_NOROOT" != true ]; then
+            # 如存在 tools/sakurad，静态交叉编译 ARM64 守护打入 modules/sakura/bin/sakurad
+            if [ -f tools/sakurad/Makefile ]; then
+              command -v aarch64-linux-gnu-gcc >/dev/null 2>&1 || { sudo apt-get update -qq && sudo apt-get install -y -qq gcc-aarch64-linux-gnu; }
+              make -C tools/sakurad arm64
+              mkdir -p modules/sakura/bin
+              cp tools/sakurad/sakurad-arm64 modules/sakura/bin/sakurad
+              chmod 0755 modules/sakura/bin/sakurad
+              ls -lh modules/sakura/bin/sakurad
+            fi
+
+            # 打包 modules/ 下的 KSU 模块（只随 13 root 包发一次）
+            for d in modules/*/; do
+              [ -f "$d/module.prop" ] || continue
+              ID=$(grep '^id=' "$d/module.prop" | cut -d= -f2)
+              VER=$(grep '^version=' "$d/module.prop" | cut -d= -f2)
+              (cd "$d" && zip -r9 "$STAGE/$ID-$VER.zip" . -x README.md)
+              ASSETS+=("$STAGE/$ID-$VER.zip")
+            done
+
+            # 附带日志 App APK 与可选 Re-Kernel 模块（13/13T .ko 逐字节相同，只发一次）
+            for apk in "$STAGE"/logcollector-apk/*.apk; do
+              [ -f "$apk" ] && ASSETS+=("$apk")
+            done
+            for rk in "$STAGE"/rekernel-module/*.zip; do
+              [ -f "$rk" ] && ASSETS+=("$rk")
+            done
           fi
-
-          # 打包 modules/ 下的 KSU 模块
-          for d in modules/*/; do
-            [ -f "$d/module.prop" ] || continue
-            ID=$(grep '^id=' "$d/module.prop" | cut -d= -f2)
-            VER=$(grep '^version=' "$d/module.prop" | cut -d= -f2)
-            (cd "$d" && zip -r9 "$STAGE/$ID-$VER.zip" . -x README.md)
-            ASSETS+=("$STAGE/$ID-$VER.zip")
-          done
-
-          # 附带日志 App APK 与可选 Re-Kernel 模块（如果该 run 有编译）
-          for apk in "$STAGE"/logcollector-apk/*.apk; do
-            [ -f "$apk" ] && ASSETS+=("$apk")
-          done
-          for rk in "$STAGE"/rekernel-module/*.zip; do
-            [ -f "$rk" ] && ASSETS+=("$rk")
-          done
 
           # 生成 SHA256SUMS.txt（仅文件名，方便下载目录直接 sha256sum -c 校验）
           : > "$STAGE/SHA256SUMS.txt"
@@ -104,17 +110,24 @@ jobs:
           case "$TAG" in *-*) PRE="--prerelease" ;; esac
 
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            # 清理已被新版本取代的旧模块 / 旧 APK 资产
-            NEW_NAMES=$(printf '%s\n' "${ASSETS[@]}" | xargs -n1 basename)
-            for old in $(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name'); do
-              case "$old" in
-                sakura-*.zip|oplus13-logcollector-*.apk)
-                  if ! printf '%s\n' "$NEW_NAMES" | grep -Fxq "$old"; then
-                    gh release delete-asset "$TAG" "$old" --repo "$GITHUB_REPOSITORY" -y || true
-                  fi
-                  ;;
-              esac
-            done
+            if [ "$IS_13T" != true ] && [ "$IS_NOROOT" != true ]; then
+              # 清理已被新版本取代的旧模块 / 旧 APK 资产
+              NEW_NAMES=$(printf '%s\n' "${ASSETS[@]}" | xargs -n1 basename)
+              for old in $(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name'); do
+                case "$old" in
+                  sakura-*.zip|oplus13-logcollector-*.apk)
+                    if ! printf '%s\n' "$NEW_NAMES" | grep -Fxq "$old"; then
+                      gh release delete-asset "$TAG" "$old" --repo "$GITHUB_REPOSITORY" -y || true
+                    fi
+                    ;;
+                esac
+              done
+            fi
+            # 合并同一 Release 中已有其它包（如 13 / 13T / noroot）的校验和，并剔除已删除资产
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p SHA256SUMS.txt -O "$STAGE/old-sums.txt" --clobber || : > "$STAGE/old-sums.txt"
+            LIVE_NAMES=$( { gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name'; printf '%s\n' "${ASSETS[@]}" | xargs -n1 basename; } | sort -u )
+            awk 'NR==FNR{ok[$1]=1; next} ($2 in ok) && $2!="SHA256SUMS.txt"' <(printf '%s\n' "$LIVE_NAMES") <(cat "$STAGE/SHA256SUMS.txt" "$STAGE/old-sums.txt") | awk '!seen[$2]++' | sort -k2 > "$STAGE/sums.merged"
+            mv "$STAGE/sums.merged" "$STAGE/SHA256SUMS.txt"
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Sakura Kernel $TAG" --notes-file "$NOTES"
             gh release upload "$TAG" "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
           else

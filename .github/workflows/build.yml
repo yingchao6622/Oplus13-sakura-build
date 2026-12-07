@@ -1,5 +1,5 @@
 name: 编译内核 (OnePlus 13)
-run-name: 编译内核 (OnePlus 13${{ inputs.ROOT == 'none' && ' noroot' || '' }})
+run-name: 编译内核 (OnePlus ${{ inputs.DEVICE || '13' }}${{ inputs.ROOT == 'none' && ' noroot' || '' }})
 
 on:
   push:
@@ -15,10 +15,14 @@ on:
         description: "合并到哪个 Google ACK 上游 tag（填 none 不合并）"
         required: false
         default: "android15-6.6-2026-10_r4"
-      SOURCE_BRANCH:
-        description: "官方源码分支"
-        required: true
-        default: "oneplus/sm8750_b_16.0.0_oneplus_13"
+      DEVICE:
+        description: "机型：13 或 13T（13T 用 oneplus_13t_b.xml 与 _oneplus_13t 源码分支，产物名带 13T）"
+        required: false
+        type: choice
+        options:
+          - "13"
+          - "13T"
+        default: "13"
       ROOT:
         description: "root：bakasu = 集成 BakaSU + SUSFS + NoMount（默认）；none = 不带 root 的 noroot 包（不集成 BakaSU/SUSFS/Baseband-Guard/NoMount，其余改动不变，产物名带 -noroot，只发内核包）"
         required: false
@@ -27,6 +31,10 @@ on:
           - bakasu
           - none
         default: bakasu
+      SOURCE_BRANCH:
+        description: "官方源码分支（留空按机型自动选）"
+        required: false
+        default: ""
       SRC_REF:
         description: "在公开编译仓库里运行时：拉私有仓库的哪个分支或提交（main / dev / 提交号）；在私有仓库里运行时忽略"
         required: false
@@ -55,16 +63,17 @@ on:
       - "kmi/**"
 
 concurrency:
-  group: build-${{ github.ref }}-${{ inputs.ROOT || 'bakasu' }}
+  group: build-${{ github.ref }}-${{ inputs.DEVICE || '13' }}-${{ inputs.ROOT || 'bakasu' }}
   cancel-in-progress: true
 
 env:
   MANIFEST_URL: https://github.com/OnePlusOSS/kernel_manifest
   MANIFEST_BRANCH: oneplus/sm8750
-  MANIFEST_FILE: oneplus_13_b.xml
+  DEVICE: ${{ inputs.DEVICE || '13' }}
   # noroot 包：跳过 BakaSU/SUSFS/Baseband-Guard/NoMount，不合并 configs/ksu.config
   NOROOT: ${{ inputs.ROOT == 'none' && 'true' || 'false' }}
-  SOURCE_BRANCH: ${{ inputs.SOURCE_BRANCH || 'oneplus/sm8750_b_16.0.0_oneplus_13' }}
+  MANIFEST_FILE: ${{ inputs.DEVICE == '13T' && 'oneplus_13t_b.xml' || 'oneplus_13_b.xml' }}
+  SOURCE_BRANCH: ${{ inputs.SOURCE_BRANCH || (inputs.DEVICE == '13T' && 'oneplus/sm8750_b_16.0.0_oneplus_13t' || 'oneplus/sm8750_b_16.0.0_oneplus_13') }}
   SAKURA_SERIES: v0.2
   KERNEL_RELEASE: ${{ inputs.KERNEL_RELEASE }}
   ACK_TAG: ${{ inputs.ACK_TAG || 'android15-6.6-2026-10_r4' }}
@@ -550,10 +559,21 @@ jobs:
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3 ak3
           rm -rf ak3/.git ak3/.github ak3/modules ak3/patch ak3/ramdisk ak3/README.md
           cp anykernel/anykernel.sh ak3/anykernel.sh
+          # 13 和 13T 分开出包：只放行本机型，防跨机型误刷
+          case "$DEVICE" in
+            13T) NAMES="OP60F5L1 pagani PKX110" ;;
+            *)   NAMES="OP5D0DL1 OP5D55L1 dodge PJZ110 CPH2649 CPH2653 CPH2655" ;;
+          esac
+          sed -i '/^device\.name[0-9]*=/d' ak3/anykernel.sh
+          i=0; LINES=""
+          for n in $NAMES; do i=$((i+1)); LINES="${LINES}device.name$i=$n\n"; done
+          sed -i "s/^do\.cleanuponabort=.*/&\n${LINES%\\n}/" ak3/anykernel.sh
+          sed -i "s/^kernel\.string=.*/kernel.string=Sakura Kernel for OnePlus $DEVICE/" ak3/anykernel.sh
+          grep -E '^(kernel\.string|device\.name)' ak3/anykernel.sh
           cp ws/kernel_platform/common/out/arch/arm64/boot/Image ak3/Image
           SUFFIX=""; [ "$NOROOT" = true ] && SUFFIX="-noroot"
           [ "$NOROOT" = true ] && sed -i "s/^kernel\.string=.*/& (noroot)/" ak3/anykernel.sh
-          echo "ZIP_NAME=Sakura-OnePlus13${SUFFIX}-${RELEASE}-$(date +%Y%m%d)" >> "$GITHUB_ENV"
+          echo "ZIP_NAME=Sakura-OnePlus${DEVICE}${SUFFIX}-${RELEASE}-$(date +%Y%m%d)" >> "$GITHUB_ENV"
 
       - name: 上传刷机包
         uses: actions/upload-artifact@v6
@@ -581,7 +601,7 @@ jobs:
           PRE=""
           case "$TAG" in *-*) PRE="--prerelease" ;; esac
           # 如存在 tools/sakurad，静态交叉编译 ARM64 守护打入 modules/sakura/bin/sakurad
-          if [ -f tools/sakurad/Makefile ] && [ "$NOROOT" != true ]; then
+          if [ -f tools/sakurad/Makefile ] && [ "$NOROOT" != true ] && [ "$DEVICE" != 13T ]; then
             command -v aarch64-linux-gnu-gcc >/dev/null 2>&1 || { sudo apt-get update -qq && sudo apt-get install -y -qq gcc-aarch64-linux-gnu; }
             make -C tools/sakurad arm64
             mkdir -p modules/sakura/bin
@@ -592,6 +612,7 @@ jobs:
           # modules/ 下每个带 module.prop 的文件夹打包成 <id>-<version>.zip
           ASSETS=("$ZIP_NAME.zip")
           for d in modules/*/; do
+            [ "$DEVICE" = 13T ] && break   # 模块与机型无关，只随 13 的包发一次
             [ "$NOROOT" = true ] && break  # noroot 包只发内核本身，模块随 root 包发
             [ -f "$d/module.prop" ] || continue
             ID=$(grep '^id=' "$d/module.prop" | cut -d= -f2)
@@ -601,6 +622,7 @@ jobs:
           done
           for rk in rekernel_out/*.zip; do
             [ "$NOROOT" = true ] && break
+            [ "$DEVICE" = 13T ] && break   # ReKernel 的 .ko 与机型无关（13/13T 逐字节相同），只随 13 的包发一次
             [ -f "$rk" ] && ASSETS+=("$rk")
           done
           : > SHA256SUMS.txt
@@ -610,7 +632,7 @@ jobs:
           sort -k2 SHA256SUMS.txt -o SHA256SUMS.txt
           ASSETS+=(SHA256SUMS.txt)
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            # 同一版本的另一个包（如 noroot）已建好 Release：追加本次文件，合并校验清单
+            # 同一版本的另一个包（如 13T / noroot）已建好 Release：追加本次文件，合并校验清单
             gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p SHA256SUMS.txt -O old-sums.txt --clobber || : > old-sums.txt
             cat old-sums.txt SHA256SUMS.txt | sort -k2 -u -o SHA256SUMS.txt
             gh release upload "$TAG" "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
@@ -619,9 +641,9 @@ jobs:
               --repo "$GITHUB_REPOSITORY" --title "Sakura Kernel $TAG" --notes-file "$NOTES" $PRE
           fi
 
-  # 日志采集 App：和内核并行编译，发版时附到同一个 Release
+  # 日志采集 App：和内核并行编译，发版时附到同一个 Release（13T / noroot 不重编）
   apk:
-    if: (github.event_name == 'workflow_dispatch' || vars.SRC_REPO != '') && inputs.ROOT != 'none'
+    if: (github.event_name == 'workflow_dispatch' || vars.SRC_REPO != '') && inputs.DEVICE != '13T' && inputs.ROOT != 'none'
     uses: ./.github/workflows/logcollector.yml
     secrets: inherit
     with:
@@ -629,7 +651,7 @@ jobs:
 
   apk-release:
     needs: [build, apk]
-    if: (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.RELEASE_TAG != '')) && inputs.ROOT != 'none'
+    if: (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.RELEASE_TAG != '')) && inputs.DEVICE != '13T' && inputs.ROOT != 'none'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
