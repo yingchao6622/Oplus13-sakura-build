@@ -1,30 +1,30 @@
 # Sakura Kernel · OnePlus 13 / 13T (`sm8750`)
 
-面向一加 13（`PJZ110` / `CPH2649` / `CPH2653` / `CPH2655`）与一加 13T（`PKX110`，代号 `pagani`，设备名 `OP60F5L1`；仅稳定版），ColorOS / OxygenOS 16 & 17，GKI `android15-6.6`）的日用省电、内存压缩与后台保活内核公开编译/发版仓库。
+面向一加 13（`PJZ110` / `CPH2649` / `CPH2653` / `CPH2655`）与一加 13T（`PKX110`，代号 `pagani`，设备名 `OP60F5L1`），ColorOS / OxygenOS 16 & 17（GKI `android15-6.6`）的日用省电、内存压缩与后台保活内核公开编译/发版仓库。
 
 > 下载请前往 [Releases](../../releases)。
 
 ## 版本选择
 
-| 通道 | 版本 | 机型 | 说明 |
+| 通道 | 版本 | 机型与变体 | 说明 |
 |---|---|---|---|
-| **稳定版（推荐日用）** | [`v0.2.0`](../../releases/tag/v0.2.0) | 13 / 13T **分开出包** | 内容同 `v0.2.0-beta3`，**不含** `beta4` 起的 NAP / Cambyses / CASS / Vorpal / Reflex 调速器与 `sakurad`，息屏不重启；在 `stable/v0.2` 分支编译 |
-| 测试版 | `v0.2.0-beta*`（Pre-release） | 仅 13 | 新调速器、自适应引擎等实验功能，在 `main` 分支编译 |
+| **稳定版（推荐日用）** | [`v0.2.1`](../../releases/tag/v0.2.1) | 13 / 13T **分开出包**（均提供 root 与 `noroot`） | 基于 `v0.2.0-beta3` + 13T + **NoMount v2.3.1**，**不含** `beta4` 起的 NAP / Cambyses / CASS / Vorpal / Reflex 调速器与 `sakurad`；在 `stable/v0.2` 分支编译 |
+| 测试版 | `v0.2.0-beta*`（Pre-release） | 支持 13 / 13T（`DEVICE=13/13T`、`ROOT=bakasu/none`） | 新调速器（含 NAP v0.6.1 休眠守卫 + 90 号 s2idle 熔断）、`sakurad` 自适应引擎与内置 WireGuard 等特性，在 `main` 分支编译 |
 
 - **13T 用户**只刷 `Sakura-OnePlus13T-*.zip`（13T 官方源码分支 `oneplus/sm8750_b_16.0.0_oneplus_13t` 编译，只放行 13T）；13 用户只刷 `Sakura-OnePlus13-*.zip`。13T 与 13 的官方 common 源码树相同，KMI 一致。
-- **`ReKernelX` / `ReKernel`、`sakura` 模块、日志 App 13 / 13T 通用**，Release 里只放一份（两台编出的 `.ko` 逐字节相同）。
+- **`ReKernelX` / `ReKernel`、`sakura` 模块、日志 App 13 / 13T 通用**，Release 里只放一份（两台编出的 `.ko` 逐字节相同；`noroot` 包不含 root，无法使用 KSU 模块与日志 App）。
 - **从 `beta4`–`beta7` 回到稳定版**：刷入稳定版内核包，再覆盖安装 `sakura-v3.8.zip`（降级去掉 `sakurad`，配置保留）；内核名同为 `6.6.143-android15-8-o-Sakura-v0.2-4k`，`ReKernel` 无需重装。
 
 ## 核心特性
 
-- **0 KMI 破损（硬门禁）**：基于一加官方 `sm8750` 内核合并最新 Google ACK 安全更新（`6.6.143`），每次编译强制校验全部 9,884 个受保护 GKI/厂商符号 CRC **0 变化、0 缺失**，原厂 `system_dlkm` / `vendor_dlkm`（含官方风驰调度、相机、Wi-Fi 与一加 F2FS 免清 data）完整加载。
-- **memcomp 内存压缩 + 原生 SDDC v2 + ZMS**：替代 ZRAM，支持 `lz4`（私有 v1.11.1 加速）/ `zstd`（私有 **Meta ZSTD 1.6.0** + `Pulse2 r70` 编/解码工作区分离，48 个上下文常驻工作区从 ~64 MiB 骤降至 **~4.2 MiB**）/ `lz4kd` / `lz4kds` 运行时免重启热切换、2 线程 `kcompressd` 异步压缩、原生算法无关去重/差分（SDDC v2，双 Slab 省 >55% 元数据 + 前台直回收零延迟 + 读写全校验，实测 `zstd + SDDC` 净压缩比达 **4.16×**）、按应用免压缩与冷页写回闪存（ZMS）。
-- **Root 与安全隐蔽**：内置 BakaSU + SUSFS v2.4.0（含 Unicode Bypass Fix、编译期静默日志、对普通 App 隐藏 `adbd` / `jdwp-control` socket）+ `/proc/config.gz` 脱敏 + `(kleaf@build-host)` 构建身份 + Baseband-Guard（BBG）防砖分区保护 + `TMPFS_XATTR`/`POSIX_ACL`（支持 Mountify）。
-- **编译、调度、省电、存储与网络增强**：AutoFDO + ThinLTO + **Clang MLGO** 链接期寄存器优化、Lazy RCU、省电 workqueue、SM_IDLE、Sultan / `alarmtimer` 待机省电 3 件套、上游 `cpuidle`（pending-IPI 防误深睡 + `menu`/`TEO` 修复）、全套 0-KMI 运行时可切换调度/调速器（**BORE** / **Cambyses v0.7.2** / **CASS** / **Reflex v0.4.0** / **Vorpal v2.3** / ARM64 纯定点 **NAP v0.5.0**，开机默认稳态原厂 `walt` + `qcom-cpu-lpm`）、F2FS 后台 GC 低优先级 + ATGC/GC_MERGE + 写入去拥塞、内置 **NTFS3**（含 LZX/XPRESS，OTG 直读直写）、电脑 USB-A **900 mA** 充电覆写、事件驱动 `usbadb_gate`（0 轮询，默认关）、ADIOS 4.0 / BFQ I/O 调度、**BBRv3** / BBR / **TCP Brutal v2.0.1**（按需单连接）/ CAKE / PIE / `IP_SET` / IPv6 NAT / TTL-HL、`/dev/ntsync`（Winlator/Wine 同步原语）。
+- **0 KMI 破损（硬门禁）**：基于一加官方 `sm8750` 内核合并最新 Google ACK 安全更新（`6.6.143` + 7 项 6.6 上游高危 CVE 回移），每次编译强制校验全部 9,884 个受保护 GKI/厂商符号 CRC **0 变化、0 缺失**，原厂 `system_dlkm` / `vendor_dlkm`（含官方风驰调度、相机、Wi-Fi 与一加 F2FS 免清 data）完整加载。
+- **memcomp 内存压缩 + 原生 SDDC v2 + ZMS**：替代 ZRAM，支持 `lz4`（私有 v1.11.1 加速）/ `zstd`（私有 **Meta ZSTD 1.6.0** + `Pulse2 r70` 编/解码工作区分离，48 个上下文常驻工作区从 ~64 MiB 骤降至 **~4.2 MiB**）/ `lz4kd` / `lz4kds` 运行时免重启热切换、2 线程 `kcompressd` 异步压缩、原生算法无关去重/差分（SDDC v2，双 Slab 省 >55% 元数据 + 前台直回收零延迟 + 读写全校验，实测 `zstd + SDDC` 净压缩比达 **4.05×–4.16×**）、按应用免压缩与冷页写回闪存（ZMS）。
+- **Root 与安全隐蔽**：root 包内置 BakaSU + SUSFS v2.4.0（含 Unicode Bypass Fix、编译期静默日志、对普通 App 隐藏 `adbd` / `jdwp-control` socket）+ **NoMount v2.3.1**（无挂载 VFS 重定向，未装元模块时默认休眠）+ `/proc/config.gz` 全脱敏 + `(kleaf@build-host)` 构建身份 + Baseband-Guard（BBG）防砖分区保护 + `TMPFS_XATTR`/`POSIX_ACL`；另提供不含任何 root 组件的 `noroot` 包。
+- **编译、调度、省电、存储与网络增强**：AutoFDO + ThinLTO + **Clang MLGO** 链接期寄存器优化、Lazy RCU、省电 workqueue、SM_IDLE、Sultan / `alarmtimer` 待机省电 3 件套、上游 `cpuidle`（pending-IPI 防误深睡 + `menu`/`TEO` 修复）、测试线全套 0-KMI 运行时可切换调度/调速器（**BORE** / **Cambyses v0.7.2** / **CASS** / **Reflex v0.4.0** / **Vorpal v2.3** / **Context-Banked NAP v0.6.1** 含内核 PM 休眠守卫与 90 号 s2idle 空转熔断，开机默认稳态原厂 `walt` + `qcom-cpu-lpm`）、F2FS 后台 GC 低优先级 + ATGC/GC_MERGE + 写入去拥塞、内置 **NTFS3**（含 LZX/XPRESS，OTG 直读直写）、电脑 USB-A **900 mA** 充电覆写、事件驱动 `usbadb_gate`（0 轮询，默认关）、ADIOS 4.0 / BFQ I/O 调度、内核内置 **WireGuard**、**BBRv3** / BBR / **TCP Brutal v2.0.1**（按需单连接）/ CAKE / PIE / `IP_SET` / IPv6 NAT / TTL-HL、`/dev/ntsync`（Winlator/Wine 同步原语）。
 - **配套工具**：
-  - `sakura` KSU 模块（带 WebUI）：默认遵循官调 WALT + 免重启一键切换 BORE/Cambyses/CASS/Reflex/Vorpal/NAP + ColorOS 16/17 深度保活（含 ColorOS 17 Osense DecisionMaker 水位放宽）+ 内存/SDDC/网络/I/O/USBADB Gate 一站式开关与一键还原。
+  - `sakura` KSU 模块（带 WebUI）：默认遵循官调 WALT + ColorOS 16/17 深度保活（含 ColorOS 17 Osense DecisionMaker 水位放宽）+ 内存/SDDC/网络/I/O/USBADB Gate 一站式开关与一键还原（测试线另含 `sakurad` 零轮询自适应引擎）。
   - 可选 `ReKernelX`（NoActive 专用）与 `ReKernel`（Freezeit 专用）同版本模块。
-  - `oplus13-logcollector` 一键日志诊断 App。
+  - `oplus13-logcollector` 一键日志诊断与真机特性自动验证 App。
   - 每次 Release 自动附带 `SHA256SUMS.txt` 校验清单。
 
 ## 刷机与升级指南

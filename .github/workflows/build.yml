@@ -114,8 +114,21 @@ jobs:
           token: ${{ vars.SRC_REPO && secrets.SRC_TOKEN || github.token }}
           persist-credentials: false
 
-      - name: 仓库轻量自检（脚本/WebUI/配置一致性 + SDDC 并发压测）
+      - name: 检出公开仓 workflow（用于双仓同步门禁）
+        if: vars.SRC_REPO != ''
+        uses: actions/checkout@v6
+        with:
+          path: .pub-repo
+          sparse-checkout: .github/workflows
+          persist-credentials: false
+
+      - name: 仓库轻量自检（双仓 workflow 同步 + bash/dash/mksh 单测 + SDDC 压测）
         run: |
+          command -v mksh >/dev/null 2>&1 || { sudo apt-get update -qq && sudo apt-get install -y -qq mksh; }
+          if [ -d .pub-repo ] && [ -x scripts/check_workflow_sync.sh ]; then
+            bash scripts/check_workflow_sync.sh .pub-repo
+            rm -rf .pub-repo
+          fi
           if [ -f scripts/lint_repo.sh ]; then bash scripts/lint_repo.sh; fi
           if [ -f tests/sddc/run.sh ]; then bash tests/sddc/run.sh; fi
 
@@ -596,7 +609,8 @@ jobs:
           TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.RELEASE_TAG }}
         run: |
           NOTES="release/$TAG.md"
-          [ -f "$NOTES" ] || { echo "::error::缺少发版说明 $NOTES"; exit 1; }
+          [ -f "$NOTES" ] || NOTES="release/archive/$TAG.md"
+          [ -f "$NOTES" ] || { echo "::error::缺少发版说明 release/$TAG.md"; exit 1; }
           (cd ak3 && zip -r9 "../$ZIP_NAME.zip" . -x '.git*')
           PRE=""
           case "$TAG" in *-*) PRE="--prerelease" ;; esac

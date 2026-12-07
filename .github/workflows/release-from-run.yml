@@ -45,7 +45,8 @@ jobs:
           TAG: ${{ inputs.RELEASE_TAG }}
         run: |
           NOTES="release/$TAG.md"
-          [ -f "$NOTES" ] || { echo "::error::缺少发版说明 $NOTES"; exit 1; }
+          [ -f "$NOTES" ] || NOTES="release/archive/$TAG.md"
+          [ -f "$NOTES" ] || { echo "::error::缺少发版说明 release/$TAG.md"; exit 1; }
 
           STAGE=$(mktemp -d)
           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" -D "$STAGE"
