@@ -14,7 +14,7 @@ on:
       ACK_TAG:
         description: "合并到哪个 Google ACK 上游 tag（填 none 不合并）"
         required: false
-        default: "android15-6.6-2026-10_r4"
+        default: "android15-6.6-2026-10_r5"
       DEVICE:
         description: "机型：13 或 13T（13T 用 oneplus_13t_b.xml 与 _oneplus_13t 源码分支，产物名带 13T）"
         required: false
@@ -76,7 +76,7 @@ env:
   SOURCE_BRANCH: ${{ inputs.SOURCE_BRANCH || (inputs.DEVICE == '13T' && 'oneplus/sm8750_b_16.0.0_oneplus_13t' || 'oneplus/sm8750_b_16.0.0_oneplus_13') }}
   SAKURA_SERIES: v0.2
   KERNEL_RELEASE: ${{ inputs.KERNEL_RELEASE }}
-  ACK_TAG: ${{ inputs.ACK_TAG || 'android15-6.6-2026-10_r4' }}
+  ACK_TAG: ${{ inputs.ACK_TAG || 'android15-6.6-2026-10_r5' }}
   MEMCOMP_COMPRESSOR: ${{ inputs.MEMCOMP_COMPRESSOR || 'lz4' }}
   ACK_URL: https://android.googlesource.com/kernel/common
   # 固定版本，升级时改这里
