@@ -59,8 +59,8 @@ jobs:
           ASSETS=()
           IS_13T=false
           IS_NOROOT=false
-          # 刷机包目录（artifact 名即压缩包名：Sakura-OnePlus13-* / Sakura-OnePlus13T-* / -noroot-*）
-          for d in "$STAGE"/Sakura-OnePlus13*/; do
+          # 刷机包目录（artifact 名即压缩包名：Sakura-OnePlus-SM8750-* / 兼容旧 Sakura-OnePlus13* / -noroot-*）
+          for d in "$STAGE"/Sakura-OnePlus-SM8750*/ "$STAGE"/Sakura-OnePlus13*/; do
             [ -d "$d" ] || continue
             name=$(basename "$d")
             case "$name" in Sakura-OnePlus13T-*) IS_13T=true ;; esac
@@ -68,7 +68,7 @@ jobs:
             (cd "$d" && zip -r9 "$STAGE/$name.zip" . -x '.git*')
             ASSETS+=("$STAGE/$name.zip")
           done
-          [ ${#ASSETS[@]} -gt 0 ] || { echo "::error::Run $RUN_ID 中没有找到 Sakura-OnePlus13* 产物"; exit 1; }
+          [ ${#ASSETS[@]} -gt 0 ] || { echo "::error::Run $RUN_ID 中没有找到 Sakura-OnePlus-SM8750* / Sakura-OnePlus13* 产物"; exit 1; }
 
           if [ "$IS_13T" != true ] && [ "$IS_NOROOT" != true ]; then
             # 如存在 tools/sakurad，静态交叉编译 ARM64 守护打入 modules/sakura/bin/sakurad
@@ -81,7 +81,7 @@ jobs:
               ls -lh modules/sakura/bin/sakurad
             fi
 
-            # 打包 modules/ 下的 KSU 模块（只随 13 root 包发一次）
+            # 打包 modules/ 下的 KSU 模块（只随 root 包发一次）
             for d in modules/*/; do
               [ -f "$d/module.prop" ] || continue
               ID=$(grep '^id=' "$d/module.prop" | cut -d= -f2)
@@ -90,7 +90,7 @@ jobs:
               ASSETS+=("$STAGE/$ID-$VER.zip")
             done
 
-            # 附带日志 App APK 与可选 Re-Kernel 模块（13/13T .ko 逐字节相同，只发一次）
+            # 附带日志 App APK 与可选 Re-Kernel 模块（只随 root 包发一次）
             for apk in "$STAGE"/logcollector-apk/*.apk; do
               [ -f "$apk" ] && ASSETS+=("$apk")
             done
@@ -124,7 +124,7 @@ jobs:
                 esac
               done
             fi
-            # 合并同一 Release 中已有其它包（如 13 / 13T / noroot）的校验和，并剔除已删除资产
+            # 合并同一 Release 中已有其它包（如 root / noroot）的校验和，并剔除已删除资产
             gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p SHA256SUMS.txt -O "$STAGE/old-sums.txt" --clobber || : > "$STAGE/old-sums.txt"
             LIVE_NAMES=$( { gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name'; printf '%s\n' "${ASSETS[@]}" | xargs -n1 basename; } | sort -u )
             awk 'NR==FNR{ok[$1]=1; next} ($2 in ok) && $2!="SHA256SUMS.txt"' <(printf '%s\n' "$LIVE_NAMES") <(cat "$STAGE/SHA256SUMS.txt" "$STAGE/old-sums.txt") | awk '!seen[$2]++' | sort -k2 > "$STAGE/sums.merged"
