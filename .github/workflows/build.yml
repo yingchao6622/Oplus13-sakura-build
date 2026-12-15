@@ -561,7 +561,13 @@ jobs:
       - name: 打包 AnyKernel3
         run: |
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3 ak3
-          rm -rf ak3/.git ak3/.github ak3/modules ak3/patch ak3/ramdisk ak3/README.md
+          git clone --depth=1 -b arm64-tools https://github.com/osm0sis/AnyKernel3 ak3-arm64
+          for bin in busybox fec httools_static lptools_static magiskboot magiskpolicy snapshotupdater_static; do
+            cp "ak3-arm64/$bin" "ak3/tools/$bin"
+            chmod 0755 "ak3/tools/$bin"
+            file "ak3/tools/$bin" | grep -q 'ARM aarch64' || { echo "::error::ak3/tools/$bin 不是 ARM64: $(file "ak3/tools/$bin")"; exit 1; }
+          done
+          rm -rf ak3-arm64 ak3/.git ak3/.github ak3/modules ak3/patch ak3/ramdisk ak3/README.md
           cp anykernel/anykernel.sh ak3/anykernel.sh
           # 严格校验 anykernel.sh 启用了按机型白名单防呆（禁止跨品牌/跨平台误刷）
           grep -qx 'do\.devicecheck=1' ak3/anykernel.sh || { echo "::error::anykernel.sh 未启用 do.devicecheck=1"; exit 1; }

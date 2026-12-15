@@ -60,11 +60,28 @@ jobs:
           IS_13T=false
           IS_NOROOT=false
           # 刷机包目录（artifact 名即压缩包名：Sakura-OnePlus-SM8750-* / 兼容旧 Sakura-OnePlus13* / -noroot-*）
+          AK3_ARM64_DIR=""
           for d in "$STAGE"/Sakura-OnePlus-SM8750*/ "$STAGE"/Sakura-OnePlus13*/; do
             [ -d "$d" ] || continue
             name=$(basename "$d")
             case "$name" in Sakura-OnePlus13T-*) IS_13T=true ;; esac
             case "$name" in *-noroot-*) IS_NOROOT=true ;; esac
+            if [ -d "$d/tools" ] && ! file "$d/tools/busybox" | grep -q 'ARM aarch64'; then
+              if [ -z "$AK3_ARM64_DIR" ]; then
+                AK3_ARM64_DIR="$STAGE/ak3-arm64"
+                git clone --depth=1 -b arm64-tools https://github.com/osm0sis/AnyKernel3 "$AK3_ARM64_DIR"
+              fi
+              for bin in busybox fec httools_static lptools_static magiskboot magiskpolicy snapshotupdater_static; do
+                cp "$AK3_ARM64_DIR/$bin" "$d/tools/$bin"
+                chmod 0755 "$d/tools/$bin"
+              done
+            fi
+            if [ -d "$d/tools" ]; then
+              for bin in busybox fec httools_static lptools_static magiskboot magiskpolicy snapshotupdater_static; do
+                [ -f "$d/tools/$bin" ] || continue
+                file "$d/tools/$bin" | grep -q 'ARM aarch64' || { echo "::error::$name/tools/$bin 不是 ARM64: $(file "$d/tools/$bin")"; exit 1; }
+              done
+            fi
             (cd "$d" && zip -r9 "$STAGE/$name.zip" . -x '.git*')
             ASSETS+=("$STAGE/$name.zip")
           done
