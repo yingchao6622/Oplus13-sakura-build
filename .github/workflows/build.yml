@@ -334,27 +334,30 @@ jobs:
           [ -x "$PAHOLE" ] || PAHOLE=$(command -v pahole)
           clang --version | head -1
           # Clang MLGO（ThinLTO 代码生成在 ld.lld 链接期完成，先探测工具链是否内嵌 AOT regalloc 模型）
-          MLGO_WRAP_DIR="$RUNNER_TEMP/mlgo-bin"
-          rm -rf "$MLGO_WRAP_DIR"
+          LLD_WRAP_DIR="$RUNNER_TEMP/lld-bin"
+          THINLTO_CACHE_DIR="$PWD/out/.thinlto-cache"
+          mkdir -p "$LLD_WRAP_DIR" "$THINLTO_CACHE_DIR"
+          MLGO_FLAG=""
           REAL_LLD="$(command -v ld.lld)"
           printf 'int mlgo_probe(int a, int b) { return a + b; }\n' > "$RUNNER_TEMP/mlgo_probe.c"
           if clang --target=aarch64-linux-gnu -O2 -flto=thin -fuse-ld=lld -nostdlib -shared \
                "$RUNNER_TEMP/mlgo_probe.c" -o /dev/null \
                -Wl,-mllvm=-regalloc-enable-advisor=release 2>"$RUNNER_TEMP/mlgo_probe.err"; then
-            mkdir -p "$MLGO_WRAP_DIR"
-            cat > "$MLGO_WRAP_DIR/ld.lld" <<EOF
-          #!/bin/sh
-          case " \$* " in
-            *" --version "*|*" -v "*|*" -V "*) exec "$REAL_LLD" "\$@" ;;
-            *) exec "$REAL_LLD" -mllvm=-regalloc-enable-advisor=release "\$@" ;;
-          esac
-          EOF
-            chmod +x "$MLGO_WRAP_DIR/ld.lld"
-            export PATH="$MLGO_WRAP_DIR:$PATH"
+            MLGO_FLAG="-mllvm=-regalloc-enable-advisor=release"
             echo "MLGO regalloc advisor 已启用（ThinLTO 链接期）"
           else
             echo "MLGO 不可用（跳过）: $(head -n 2 "$RUNNER_TEMP/mlgo_probe.err" | tr '\n' ' ')"
           fi
+          cat > "$LLD_WRAP_DIR/ld.lld" <<EOF
+          #!/bin/sh
+          case " \$* " in
+            *" --version "*|*" -v "*|*" -V "*) exec "$REAL_LLD" "\$@" ;;
+            *) exec "$REAL_LLD" --thinlto-cache-dir="$THINLTO_CACHE_DIR" \
+                 --thinlto-cache-policy=cache_size_bytes=2g:prune_after=168h $MLGO_FLAG "\$@" ;;
+          esac
+          EOF
+          chmod +x "$LLD_WRAP_DIR/ld.lld"
+          export PATH="$LLD_WRAP_DIR:$PATH"
           rm -f "$RUNNER_TEMP/mlgo_probe.c" "$RUNNER_TEMP/mlgo_probe.err"
           # ccache：编译器每次重新下载，mtime 会变，所以按 clang 版本号判断编译器是否相同
           export CCACHE_DIR="$HOME/.ccache" CCACHE_MAXSIZE=4G CCACHE_COMPRESS=1 \
