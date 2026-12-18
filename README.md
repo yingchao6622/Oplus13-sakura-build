@@ -52,7 +52,7 @@
    - 按需在管理器中刷入 `sakura-v*.zip` 与对应墓碑模块（`ReKernelX` 与 `ReKernel` 二选一，**切勿同时安装**）。
 2. **版本升级（是否需要重装模块？）**：
    - **内核包**：直接覆盖刷入新版本 `Sakura-OnePlus-SM8750-*.zip`。
-   - **`ReKernelX` / `ReKernel`**：只要内核 `uname -r`（`vermagic`）未变化，**无需重装**（`v0.2` 起默认采用固定大版本命名 `6.6.x-android15-8-o-Sakura-v0.2-4k`，同大版本内升级小版本无需重装）。
+   - **`ReKernelX` / `ReKernel`**：只要内核 `uname -r`（`vermagic`）未变化，**无需重装**（`v0.3` 起默认采用固定大版本命名 `6.6.x-android15-8-o-Sakura-v0.3-4k`，同大版本内升级小版本无需重装）。
    - **`sakura` 模块 & 日志 App**：仅在版本号更新时覆盖安装，配置文件 `/data/adb/sakura/config.sh` 自动保留。
 3. **推荐搭配**：
    - 24 GB 日用高容量：`memcomp` 算法选 **`zstd`**（私有 1.6.0 + 工作区分离）+ 开启 **原生 SDDC**（实测 **4.16×** 净压缩比）；追求极低 CPU 负载可选 **`lz4`** + **原生 SDDC**（**3.23×**）；弱网/移动网络可在网络页尝试 **`BBRv3`** + **`fq_codel` / `CAKE`**。

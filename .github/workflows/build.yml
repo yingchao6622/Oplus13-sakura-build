@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       KERNEL_RELEASE:
-        description: "自定义内核版本号（留空则默认 6.6.x-android15-8-o-Sakura-v0.2-4k）"
+        description: "自定义内核版本号（留空则默认 6.6.x-android15-8-o-Sakura-v0.3-4k）"
         required: false
         default: ""
       ACK_TAG:
@@ -65,7 +65,7 @@ env:
   NOROOT: ${{ inputs.ROOT == 'none' && 'true' || 'false' }}
   MANIFEST_FILE: oneplus_13_b.xml
   SOURCE_BRANCH: ${{ inputs.SOURCE_BRANCH || 'oneplus/sm8750_b_16.0.0_oneplus_13' }}
-  SAKURA_SERIES: v0.2
+  SAKURA_SERIES: v0.3
   KERNEL_RELEASE: ${{ inputs.KERNEL_RELEASE }}
   ACK_TAG: ${{ inputs.ACK_TAG || 'android15-6.6-2026-10_r5' }}
   MEMCOMP_COMPRESSOR: ${{ inputs.MEMCOMP_COMPRESSOR || 'lz4' }}
@@ -301,7 +301,7 @@ jobs:
         working-directory: ws/kernel_platform/common
         run: |
           # 前缀 6.6.x-android15-8 与尾标 -4k 必须保留以兼容 Android GKI 与一加系统；
-          # 默认使用 Sakura + 大版本（如 Sakura-v0.2），同大版本内升级小版本 vermagic 不变、ReKernel 无需重装；
+          # 默认使用 Sakura + 大版本（如 Sakura-v0.3），同大版本内升级小版本 vermagic 不变、ReKernel 无需重装；
           # 防检测伪装由 SUSFS uname 负责，如需手写原厂串可通过 KERNEL_RELEASE 输入覆盖。
           if [ -n "$KERNEL_RELEASE" ]; then
             RELEASE="$KERNEL_RELEASE"
