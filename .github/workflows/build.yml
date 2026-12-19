@@ -569,6 +569,29 @@ jobs:
           (cd "$RKX_MOD" && zip -r9 "$GITHUB_WORKSPACE/rekernel_out/$RKX_ZIP" .)
           ls -lh "$GITHUB_WORKSPACE/rekernel_out/"
 
+      - name: 打包配套 KSU 模块
+        if: env.NOROOT != 'true'
+        run: |
+          # 如存在 tools/sakurad，静态交叉编译 ARM64 守护打入 modules/sakura/bin/sakurad
+          if [ -f tools/sakurad/Makefile ]; then
+            command -v aarch64-linux-gnu-gcc >/dev/null 2>&1 || { sudo apt-get update -qq && sudo apt-get install -y -qq gcc-aarch64-linux-gnu; }
+            make -C tools/sakurad arm64
+            mkdir -p modules/sakura/bin
+            cp tools/sakurad/sakurad-arm64 modules/sakura/bin/sakurad
+            chmod 0755 modules/sakura/bin/sakurad
+            ls -lh modules/sakura/bin/sakurad
+          fi
+          rm -rf "$GITHUB_WORKSPACE/modules_out"
+          mkdir -p "$GITHUB_WORKSPACE/modules_out"
+          # modules/ 下每个带 module.prop 的文件夹打包成 <id>-<version>.zip
+          for d in modules/*/; do
+            [ -f "$d/module.prop" ] || continue
+            ID=$(grep '^id=' "$d/module.prop" | cut -d= -f2)
+            VER=$(grep '^version=' "$d/module.prop" | cut -d= -f2)
+            (cd "$d" && zip -r9 "$GITHUB_WORKSPACE/modules_out/$ID-$VER.zip" . -x README.md)
+          done
+          ls -lh "$GITHUB_WORKSPACE/modules_out/"
+
       - name: 打包 AnyKernel3
         run: |
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3 ak3
@@ -584,6 +607,19 @@ jobs:
           grep -qx 'do\.devicecheck=1' ak3/anykernel.sh || { echo "::error::anykernel.sh 未启用 do.devicecheck=1"; exit 1; }
           grep -q '^device\.name1=' ak3/anykernel.sh || { echo "::error::anykernel.sh 缺少 device.name 白名单"; exit 1; }
           cp ws/kernel_platform/common/out/arch/arm64/boot/Image ak3/Image
+          if [ "$NOROOT" != true ]; then
+            mkdir -p ak3/extras
+            for m in "$GITHUB_WORKSPACE"/modules_out/sakura-*.zip; do
+              [ -f "$m" ] && cp "$m" ak3/extras/sakura.zip && break
+            done
+            for rk in "$GITHUB_WORKSPACE"/rekernel_out/ReKernel-OnePlus-SM8750-*.zip; do
+              [ -f "$rk" ] && cp "$rk" ak3/extras/rekernel.zip && break
+            done
+            for rkx in "$GITHUB_WORKSPACE"/rekernel_out/ReKernelX-OnePlus-SM8750-*.zip; do
+              [ -f "$rkx" ] && cp "$rkx" ak3/extras/rekernel_x.zip && break
+            done
+            ls -lh ak3/extras
+          fi
           SUFFIX=""; [ "$NOROOT" = true ] && SUFFIX="-noroot"
           [ "$NOROOT" = true ] && sed -i "s/^kernel\.string=.*/& (noroot)/" ak3/anykernel.sh
           grep -E '^(do\.devicecheck|kernel\.string|device\.name)' ak3/anykernel.sh
@@ -615,24 +651,11 @@ jobs:
           (cd ak3 && zip -r9 "../$ZIP_NAME.zip" . -x '.git*')
           PRE=""
           case "$TAG" in *-*) PRE="--prerelease" ;; esac
-          # 如存在 tools/sakurad，静态交叉编译 ARM64 守护打入 modules/sakura/bin/sakurad
-          if [ -f tools/sakurad/Makefile ] && [ "$NOROOT" != true ]; then
-            command -v aarch64-linux-gnu-gcc >/dev/null 2>&1 || { sudo apt-get update -qq && sudo apt-get install -y -qq gcc-aarch64-linux-gnu; }
-            make -C tools/sakurad arm64
-            mkdir -p modules/sakura/bin
-            cp tools/sakurad/sakurad-arm64 modules/sakura/bin/sakurad
-            chmod 0755 modules/sakura/bin/sakurad
-            ls -lh modules/sakura/bin/sakurad
-          fi
-          # modules/ 下每个带 module.prop 的文件夹打包成 <id>-<version>.zip
+          # 复用已打包的 modules_out/*.zip 与 rekernel_out/*.zip 作为独立 Release 资产
           ASSETS=("$ZIP_NAME.zip")
-          for d in modules/*/; do
+          for m in modules_out/*.zip; do
             [ "$NOROOT" = true ] && break  # noroot 包只发内核本身，模块随 root 包发
-            [ -f "$d/module.prop" ] || continue
-            ID=$(grep '^id=' "$d/module.prop" | cut -d= -f2)
-            VER=$(grep '^version=' "$d/module.prop" | cut -d= -f2)
-            (cd "$d" && zip -r9 "$GITHUB_WORKSPACE/$ID-$VER.zip" . -x README.md)
-            ASSETS+=("$ID-$VER.zip")
+            [ -f "$m" ] && ASSETS+=("$m")
           done
           for rk in rekernel_out/*.zip; do
             [ "$NOROOT" = true ] && break
