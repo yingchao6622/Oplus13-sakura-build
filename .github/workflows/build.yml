@@ -14,7 +14,7 @@ on:
       ACK_TAG:
         description: "合并到哪个 Google ACK 上游 tag（填 none 不合并）"
         required: false
-        default: "android15-6.6-2026-10_r5"
+        default: "android15-6.6-2026-10_r6"
       ROOT:
         description: "root：bakasu = 集成 BakaSU + SUSFS + NoMount（默认）；none = 不带 root 的 noroot 包（不集成 BakaSU/SUSFS/Baseband-Guard/NoMount，其余改动不变，产物名带 -noroot，只发内核包）"
         required: false
@@ -67,7 +67,7 @@ env:
   SOURCE_BRANCH: ${{ inputs.SOURCE_BRANCH || 'oneplus/sm8750_b_16.0.0_oneplus_13' }}
   SAKURA_SERIES: v0.3
   KERNEL_RELEASE: ${{ inputs.KERNEL_RELEASE }}
-  ACK_TAG: ${{ inputs.ACK_TAG || 'android15-6.6-2026-10_r5' }}
+  ACK_TAG: ${{ inputs.ACK_TAG || 'android15-6.6-2026-10_r6' }}
   MEMCOMP_COMPRESSOR: ${{ inputs.MEMCOMP_COMPRESSOR || 'lz4' }}
   ACK_URL: https://android.googlesource.com/kernel/common
   # 固定版本，升级时改这里
