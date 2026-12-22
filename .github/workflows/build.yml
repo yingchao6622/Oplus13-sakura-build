@@ -78,9 +78,9 @@ env:
   SUSFS_REF: 5391c3b97e52e2b3554893cec6ee57f9f921dd61
   BBG_REPO: https://github.com/vc-teahouse/Baseband-guard
   BBG_REF: 48d9fdea643bcb41d204541400e9d8656b97a54f
-  # NoMount：内核层 VFS 路径重定向（无挂载加载模块），v2.3.1；内核部分 GPLv2，自包含 fs/nomount
+  # NoMount：内核层 VFS 路径重定向（无挂载加载模块），v2.4.0；内核部分 GPLv2，自包含 fs/nomount
   NOMOUNT_REPO: https://github.com/maxsteeel/nomount
-  NOMOUNT_REF: dcd77d03e9912f397a586d7da81694d1628f170e
+  NOMOUNT_REF: 950d2ca6193d26fcd460e39397c31758e04d06ae
   REKERNEL_REPO: https://github.com/Sakion-Team/Re-Kernel
   REKERNEL_REF: ac08296174d7fb2801c0eee1084f067a34f8a0fe
   REKERNELX_REPO: https://github.com/myflavor/ReKernel-X
