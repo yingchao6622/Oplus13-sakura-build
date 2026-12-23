@@ -1,12 +1,17 @@
 # Sakura Kernel · OnePlus SM8750
 
-面向一加 SM8750（骁龙 8 至尊版）全系同源机型，ColorOS / OxygenOS 16 & 17（GKI `android15-6.6`）的日用省电、内存压缩与后台保活内核公开编译/发版仓库。
+面向一加 / OPPO / realme SM8750（骁龙 8 至尊版）同源机型，ColorOS / OxygenOS 16 & 17（GKI `android15-6.6`）的日用省电、内存压缩与后台保活内核公开编译/发版仓库。
 
 > 下载请前往 [Releases](../../releases)。
 
+> [!CAUTION]
+> **ColorOS 17 官方 `abl` 已禁用 Fastboot**。刷机前请务必确认自己有可用 Recovery 或救砖方案，并备份原厂 `boot.img`；若未刷旧版 `abl`，一旦无法开机可能无法进入 Fastboot 回退。
+
 ## 支持机型（严格型号白名单防呆）
 
-`v0.3.1` 的 7 款机型共用 **OnePlus SM8750 通用包**（`Sakura-OnePlus-SM8750-*.zip`），刷机脚本严格启用 `do.devicecheck=1` 按型号白名单校验，**未列入白名单的机型或其他品牌 SM8750 一律拒绝刷入**：
+**OnePlus SM8750 通用包**（`Sakura-OnePlus-SM8750-*.zip`）的刷机脚本严格启用 `do.devicecheck=1` 按型号白名单校验，**未列入白名单的机型或其他品牌 SM8750 一律拒绝刷入**：
+
+### 已验证同源（OnePlusOSS）
 
 | 机型 | 型号代码 | 设备标识 (`ro.product.device`) | 代号 |
 |---|---|---|---|
@@ -18,40 +23,54 @@
 | **OnePlus Pad 2 Pro**（国行） | `OPD2413` | `OP615EL1` | `erhai` |
 | **OnePlus Pad 3**（国际） | `OPD2415` | `OP6190L1` | `erhai` |
 
+### 实验兼容（同平台 OPPO / realme，自 `v0.3.4` 起加入白名单）
+
+| 机型 | 型号代码 / 代号 |
+|---|---|
+| **OPPO Find X8 Ultra** | `PKJ110` / `PKU110` |
+| **OPPO Find N5** | `PKH110` / `PKH120` / `CPH2671` |
+| **OPPO Pad 4 Pro** | `OPD2409` |
+| **realme GT7 Pro** | `pista` / `RMX5010` / `RMX5011` / `RMX5061` |
+| **realme GT7 Pro 竞速版** | `RMX5090` |
+
 ## 版本选择
 
 | 通道 | 版本 | 机型与变体 | 说明 |
 |---|---|---|---|
-| **主线版（推荐日用）** | [`v0.3.1`](../../releases/tag/v0.3.1) | 上表 7 款机型通用，提供 Root 和 NoRoot | 使用 Clang 18。需要 KSU 模块请选 Root，无需 Root 请选文件名带 `-noroot-` 的包 |
-| 实验版 | [`v0.3.1`](../../releases/tag/v0.3.1) | 上表 7 款机型通用 | 使用 Clang 20 和 `-mcpu=oryon-1`，文件名带 `-clang20-oryon1-` |
+| **主线版（推荐日用）** | [`v0.3.7`](../../releases/tag/v0.3.7) | 上表机型通用，提供 Root 和 NoRoot | 使用 Clang 18。需要 KSU 模块请选 Root，无需 Root 请选文件名带 `-noroot-` 的包 |
+| 实验版 | [`v0.3.2`](../../releases/tag/v0.3.2) | 7 款 OnePlusOSS 机型 | 使用 Clang 20 和 `-mcpu=oryon-1`，文件名带 `-clang20-oryon1-` |
 | 旧版 | [`v0.2.1`](../../releases/tag/v0.2.1) | 仅 13 / 13T，按机型分包 | 保留在 `stable/v0.2` 分支 |
 
 - **配套模块和日志 App 全机型通用**。NoRoot 包不含 Root 和 BBG，无法使用 KSU 模块与日志 App。
 
 ## 核心特性
 
-- **0 KMI 破损（硬门禁）**：基于一加官方 `sm8750` 内核合并最新 Google ACK 安全更新（`6.6.143` + 7 项 6.6 上游高危 CVE 回移），每次编译强制校验全部 9,884 个受保护 GKI/厂商符号 CRC **0 变化、0 缺失**，原厂 `system_dlkm` / `vendor_dlkm`（含官方风驰调度、相机、Wi-Fi 与一加 F2FS 免清 data）完整加载。
+- **0 KMI 破损（硬门禁）**：基于一加官方 `sm8750` 内核合并 Google ACK **`android15-6.6-2026-10_r6`** 安全更新（`6.6.143` + 7 项 6.6 上游高危 CVE 回移），每次编译强制校验全部 9,884 个受保护 GKI/厂商符号 CRC **0 变化、0 缺失**，原厂 `system_dlkm` / `vendor_dlkm`（含官方风驰调度、相机、Wi-Fi 与一加 F2FS 免清 data）完整加载。
 - **memcomp 写入时分层压缩**：选择 ZSTD 并开启分层后，直接回收用 LZ4，后台压缩、`MADV_PAGEOUT` 和 `shmem` 用 ZSTD。若设为 L3，后台压缩压力大时自动降至 L1，压力消退 20 ms 后恢复 L3。`codec_stats` 按当前驻留页分别显示 LZ4 和 ZSTD 的页数、压缩前后体积与压缩率。
 - **SDDC v2 去重与差分**：用四路并行 ARM64 硬件 CRC32 计算指纹。只有一票的弱候选先通过 64 位 sketch 筛选，减少无效解压。LZ4KD 一旦超出差分大小预算就提前停止编码。
-- **内存管理**：memcomp 替代 ZRAM，支持在 `lz4` / `zstd` / `lz4kd` / `lz4kds` 之间免重启切换，支持按应用免压缩和冷页写回闪存（ZMS）。两个 `kcompressd` 线程异步压缩，每批 12 页。
-- **Root 与安全隐蔽**：root 包内置 BakaSU + SUSFS v2.4.0（含 Unicode Bypass Fix、编译期静默日志、对普通 App 隐藏 `adbd` / `jdwp-control` socket）+ **NoMount v2.3.1**（无挂载 VFS 重定向，未装元模块时默认休眠）+ `/proc/config.gz` 全脱敏 + `(kleaf@build-host)` 构建身份 + Baseband-Guard（BBG）防砖分区保护 + `TMPFS_XATTR`/`POSIX_ACL`；另提供不含任何 root/BBG 组件的 `noroot` 包。
+- **内存管理**：memcomp 替代 ZRAM，支持在 `lz4` / `zstd` / `lz4kd` / `lz4kds` 之间免重启切换，支持按应用免压缩和冷页写回闪存（ZMS）。两个 `kcompressd` 线程异步压缩，每批 16 页双缓冲。
+- **Root 与安全隐蔽**：root 包内置 **BakaSU v1.0.0** + **SUSFS v2.4.0**（含 Unicode Bypass Fix、编译期静默日志）+ **NoMount v2.4.0**（只读快路径与热路径优化，未装元模块时默认休眠）+ `/proc/config.gz` 全脱敏 + `(kleaf@build-host)` 构建身份 + Baseband-Guard（BBG）防砖分区保护 + `TMPFS_XATTR`/`POSIX_ACL`；另提供不含任何 root/BBG 组件的 `noroot` 包。（注：`v0.3.5` 已移除会导致 Root 版 Recovery 无法进入的 adb/jdwp socket 隐藏补丁。）
 - **编译优化**：主线面向 ARMv8.6-A + CRC 编译，按 `neoverse-v2` 调优。在 AutoFDO 和 ThinLTO 基础上，同时使用 MLGO 双模型优化寄存器分配和函数内联，对内存压缩和哈希计算等热点代码开启 `-O3`。
 - **调度、省电、存储与网络增强**：Lazy RCU、省电 workqueue、SM_IDLE、s2idle 待机省电调优（减少重复唤醒尝试 + 冻结超时缩短；`beta10` 起 `alarmtimer` 退避恢复原厂 2 s）、上游 `cpuidle`（pending-IPI 防误深睡 + `menu`/`TEO` 修复）、运行时可切换的调度器与调速器（**BORE** / **Cambyses v0.7.2** / **CASS** / **Reflex v0.4.0** / **Vorpal v2.3** / **Context-Banked NAP v0.6.1** 含内核 PM 休眠守卫与 90 号 s2idle 空转熔断，开机默认稳态原厂 `walt` + `qcom-cpu-lpm`）、F2FS 后台 GC 低优先级 + ATGC/GC_MERGE + 写入去拥塞、内置 **NTFS3**（含 LZX/XPRESS，OTG 直读直写）、电脑 USB-A **900 mA** 充电覆写、事件驱动 `usbadb_gate`（0 轮询，默认关）、ADIOS 4.0 / BFQ I/O 调度、内核内置 **WireGuard**、**BBRv3** / BBR / **TCP Brutal v2.0.1**（按需单连接）/ CAKE / PIE / `IP_SET` / IPv6 NAT / TTL-HL、`/dev/ntsync`（Winlator/Wine 同步原语）。
 - **配套工具**：
-  - **Sakura KSU v3.19.0**（带 WebUI）：默认遵循官调 WALT + ColorOS 16/17 深度保活（含 ColorOS 17 Osense DecisionMaker 水位放宽）+ 官核 `uname` 自动捕获伪装 + 内存/SDDC/网络/I/O/USBADB Gate 一站式开关，内置事件驱动的 `sakurad` 自适应引擎。
+  - **Sakura KSU v3.20.0**（`versionCode=50`，带 WebUI）：默认遵循官调 WALT + ColorOS 16/17 深度保活（含 ColorOS 17 Osense DecisionMaker 水位放宽）+ 官核 `uname` 自动捕获伪装 + 内存/SDDC/网络/I/O/USBADB Gate 一站式开关，内置事件驱动的 `sakurad` 自适应引擎；已完成 P0/P1 稳定性与安全审计修复（ZMS 防溢出、PID 归属校验、原子配置保存、WebUI 错误回滚）。
   - 可选 `ReKernelX`（NoActive 专用）与 `ReKernel`（Freezeit 专用）同版本模块。
-  - **Oplus13 LogCollector v1.3.4**：一键采集诊断日志，查看分层压缩率、免压缩名单和常见休眠中止原因。
-  - [Memcomp Monitor v1.2.0](https://github.com/yingchao6622/memcomp-monitor)：独立 App，可实时查看 LZ4 / ZSTD 各自的压缩率及 SDDC、ZMS 状态。
+  - **Oplus13 LogCollector v1.3.5**：一键采集诊断日志，查看分层压缩率、`memcomp` 耗时、免压缩名单和常见休眠中止原因。
+  - [Memcomp Monitor v1.2.1](https://github.com/yingchao6622/memcomp-monitor)：独立 App，可实时查看 LZ4 / ZSTD 各自的压缩率及 SDDC（含弱投票预过滤）、ZMS 状态。
   - 每次 Release 自动附带 `SHA256SUMS.txt` 校验清单。
 
 ## 刷机与升级指南
 
+> [!IMPORTANT]
+> **切勿在 KernelSU / BakaSU 的「模块」页刷入内核包！**
+> `Sakura-OnePlus-SM8750-*.zip`（约 19 MB）是 AnyKernel3 内核包，不是 KSU 模块，在「模块」页刷入会报 `Error: specified file not found in archive`。
+
 1. **首次刷入**：
    - 务必先备份原厂 `boot.img`（出问题可随时 `fastboot flash boot boot.img` 回退）。
-   - 使用 Kernel Flasher 或 BakaSU/KernelSU 刷入通用包 `Sakura-OnePlus-SM8750-*.zip`（不带 root 选 `-noroot` 版），重启即可（**无需清空 data**）。刷机包内置全套原生 ARM64 工具，国际版 OxygenOS / ColorOS Global（无 32 位支持）可直接刷入。
-   - 按需在管理器中刷入 `sakura-v*.zip` 与对应墓碑模块（`ReKernelX` 与 `ReKernel` 二选一，**切勿同时安装**）。
+   - 使用 **Recovery（OrangeFox / TWRP）**、**Kernel Flasher** 或 **HorizonKernelFlasher** 刷入通用包 `Sakura-OnePlus-SM8750-*.zip`（不带 root 选 `-noroot` 版），重启即可（**无需清空 data**）。刷机包内置全套原生 ARM64 工具，国际版 OxygenOS / ColorOS Global（无 32 位支持）可直接刷入。
+   - **Root 版内核包**刷入时会顺带自动安装配套模块（`sakura` / `ReKernel` / `ReKernelX`，已装同版本 `sakura` 自动跳过）；如需单独安装或更新模块，请在管理器「模块」页刷入独立包 `sakura-v*.zip` 与对应墓碑模块（`ReKernelX` 与 `ReKernel` 二选一，**切勿同时安装**）。
 2. **版本升级（是否需要重装模块？）**：
-   - **内核包**：直接覆盖刷入新版本 `Sakura-OnePlus-SM8750-*.zip`。
+   - **内核包**：用 Recovery / Kernel Flasher 直接覆盖刷入新版本 `Sakura-OnePlus-SM8750-*.zip`。
    - **`ReKernelX` / `ReKernel`**：只要内核 `uname -r`（`vermagic`）未变化，**无需重装**（`v0.3` 起默认采用固定大版本命名 `6.6.x-android15-8-o-Sakura-v0.3-4k`，同大版本内升级小版本无需重装）。
    - **`sakura` 模块 & 日志 App**：仅在版本号更新时覆盖安装，配置文件 `/data/adb/sakura/config.sh` 自动保留。
 3. **推荐搭配**：
