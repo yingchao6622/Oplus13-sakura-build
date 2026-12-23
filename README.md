@@ -37,7 +37,7 @@
 
 | 通道 | 版本 | 机型与变体 | 说明 |
 |---|---|---|---|
-| **主线版（推荐日用）** | [`v0.3.7`](../../releases/tag/v0.3.7) | 上表机型通用，提供 Root 和 NoRoot | 使用 Clang 18。需要 KSU 模块请选 Root，无需 Root 请选文件名带 `-noroot-` 的包 |
+| **主线版（推荐日用）** | [`v0.3.8`](../../releases/tag/v0.3.8) | 上表机型通用，提供 Root 和 NoRoot | 使用 Clang 18。需要 KSU 模块请选 Root，无需 Root 请选文件名带 `-noroot-` 的包 |
 | 实验版 | [`v0.3.2`](../../releases/tag/v0.3.2) | 7 款 OnePlusOSS 机型 | 使用 Clang 20 和 `-mcpu=oryon-1`，文件名带 `-clang20-oryon1-` |
 | 旧版 | [`v0.2.1`](../../releases/tag/v0.2.1) | 仅 13 / 13T，按机型分包 | 保留在 `stable/v0.2` 分支 |
 
@@ -53,7 +53,7 @@
 - **编译优化**：主线面向 ARMv8.6-A + CRC 编译，按 `neoverse-v2` 调优。在 AutoFDO 和 ThinLTO 基础上，同时使用 MLGO 双模型优化寄存器分配和函数内联，对内存压缩和哈希计算等热点代码开启 `-O3`。
 - **调度、省电、存储与网络增强**：Lazy RCU、省电 workqueue、SM_IDLE、s2idle 待机省电调优（减少重复唤醒尝试 + 冻结超时缩短；`beta10` 起 `alarmtimer` 退避恢复原厂 2 s）、上游 `cpuidle`（pending-IPI 防误深睡 + `menu`/`TEO` 修复）、运行时可切换的调度器与调速器（**BORE** / **Cambyses v0.7.2** / **CASS** / **Reflex v0.4.0** / **Vorpal v2.3** / **Context-Banked NAP v0.6.1** 含内核 PM 休眠守卫与 90 号 s2idle 空转熔断，开机默认稳态原厂 `walt` + `qcom-cpu-lpm`）、F2FS 后台 GC 低优先级 + ATGC/GC_MERGE + 写入去拥塞、内置 **NTFS3**（含 LZX/XPRESS，OTG 直读直写）、电脑 USB-A **900 mA** 充电覆写、事件驱动 `usbadb_gate`（0 轮询，默认关）、ADIOS 4.0 / BFQ I/O 调度、内核内置 **WireGuard**、**BBRv3** / BBR / **TCP Brutal v2.0.1**（按需单连接）/ CAKE / PIE / `IP_SET` / IPv6 NAT / TTL-HL、`/dev/ntsync`（Winlator/Wine 同步原语）。
 - **配套工具**：
-  - **Sakura KSU v3.20.0**（`versionCode=50`，带 WebUI）：默认遵循官调 WALT + ColorOS 16/17 深度保活（含 ColorOS 17 Osense DecisionMaker 水位放宽）+ 官核 `uname` 自动捕获伪装 + 内存/SDDC/网络/I/O/USBADB Gate 一站式开关，内置事件驱动的 `sakurad` 自适应引擎；已完成 P0/P1 稳定性与安全审计修复（ZMS 防溢出、PID 归属校验、原子配置保存、WebUI 错误回滚）。
+  - **Sakura KSU v3.20.1**（`versionCode=51`，带 WebUI）：默认遵循官调 WALT + ColorOS 16/17 深度保活（含 ColorOS 17 Osense DecisionMaker 水位放宽）+ 官核 `uname` 自动捕获伪装 + 内存/SDDC/网络/I/O/USBADB Gate 一站式开关，内置事件驱动的 `sakurad` 自适应引擎；已完成 P0/P1 稳定性与安全审计修复（ZMS 防溢出、PID 归属校验、原子配置保存、WebUI 错误回滚、温控云控 SELinux 管道修复）。
   - 可选 `ReKernelX`（NoActive 专用）与 `ReKernel`（Freezeit 专用）同版本模块。
   - **Oplus13 LogCollector v1.3.5**：一键采集诊断日志，查看分层压缩率、`memcomp` 耗时、免压缩名单和常见休眠中止原因。
   - [Memcomp Monitor v1.2.1](https://github.com/yingchao6622/memcomp-monitor)：独立 App，可实时查看 LZ4 / ZSTD 各自的压缩率及 SDDC（含弱投票预过滤）、ZMS 状态。
