@@ -14,7 +14,7 @@ on:
       ACK_TAG:
         description: "合并到哪个 Google ACK 上游 tag（填 none 不合并）"
         required: false
-        default: "android15-6.6-2026-10_r6"
+        default: "android15-6.6-2026-10_r7"
       ROOT:
         description: "root：bakasu = 集成 BakaSU + SUSFS + NoMount（默认）；none = 不带 root 的 noroot 包（不集成 BakaSU/SUSFS/Baseband-Guard/NoMount，其余改动不变，产物名带 -noroot，只发内核包）"
         required: false
@@ -67,20 +67,20 @@ env:
   SOURCE_BRANCH: ${{ inputs.SOURCE_BRANCH || 'oneplus/sm8750_b_16.0.0_oneplus_13' }}
   SAKURA_SERIES: v0.3
   KERNEL_RELEASE: ${{ inputs.KERNEL_RELEASE }}
-  ACK_TAG: ${{ inputs.ACK_TAG || 'android15-6.6-2026-10_r6' }}
+  ACK_TAG: ${{ inputs.ACK_TAG || 'android15-6.6-2026-10_r7' }}
   MEMCOMP_COMPRESSOR: ${{ inputs.MEMCOMP_COMPRESSOR || 'lz4' }}
   ACK_URL: https://android.googlesource.com/kernel/common
   # 固定版本，升级时改这里
   BAKASU_REPO: https://github.com/Baka-SU/BakaSU
-  BAKASU_REF: 5a0e8dd6cbfe62690d8060a3c3e98d35fe686eac
+  BAKASU_REF: 177b01445693d697d8d0bfb03b9a07debbdd9053
   SUSFS_REPO: https://gitlab.com/simonpunk/susfs4ksu
   SUSFS_BRANCH: gki-android15-6.6
-  SUSFS_REF: 5391c3b97e52e2b3554893cec6ee57f9f921dd61
+  SUSFS_REF: 07b2a14499589df95de0cec1acb9d65054ba118e
   BBG_REPO: https://github.com/vc-teahouse/Baseband-guard
   BBG_REF: 48d9fdea643bcb41d204541400e9d8656b97a54f
-  # NoMount：内核层 VFS 路径重定向（无挂载加载模块），v2.4.0；内核部分 GPLv2，自包含 fs/nomount
+  # NoMount：内核层 VFS 路径重定向（无挂载加载模块），v2.4.0+；内核部分 GPLv2，自包含 fs/nomount
   NOMOUNT_REPO: https://github.com/maxsteeel/nomount
-  NOMOUNT_REF: 950d2ca6193d26fcd460e39397c31758e04d06ae
+  NOMOUNT_REF: cd1cc931bafe07aafa42a5836fcaef0175a9d05a
   REKERNEL_REPO: https://github.com/Sakion-Team/Re-Kernel
   REKERNEL_REF: ac08296174d7fb2801c0eee1084f067a34f8a0fe
   REKERNELX_REPO: https://github.com/myflavor/ReKernel-X
