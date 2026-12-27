@@ -1,0 +1,71 @@
+name: Sakura 控制台 App
+
+on:
+  pull_request:
+    paths:
+      - "tools/sakura-manager/**"
+      - ".github/workflows/sakura-manager.yml"
+  workflow_dispatch:
+    inputs:
+      SRC_REF:
+        description: "在公开编译仓运行时拉取的源码分支或提交（默认 main）"
+        required: false
+        default: "main"
+      RELEASE_TAG:
+        description: "把 APK 补传到已有的 Release（如 v0.3.9-beta6）；留空只编译"
+        required: false
+        default: ""
+  workflow_call:
+    inputs:
+      SRC_REF:
+        type: string
+        required: false
+        default: "main"
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: tools/sakura-manager
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # 公开编译仓库里运行时拉源码，见 build.yml
+          repository: ${{ vars.SRC_REPO || github.repository }}
+          ref: ${{ vars.SRC_REPO && (inputs.SRC_REF || 'main') || '' }}
+          token: ${{ vars.SRC_REPO && secrets.SRC_TOKEN || github.token }}
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: 编译 APK
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: 重命名
+        run: |
+          VER=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk "out/sakura-manager-v$VER.apk"
+          ls -lh out
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: sakura-manager-apk
+          path: tools/sakura-manager/out/*.apk
+          if-no-files-found: error
+
+      - name: 补传到已有 Release（仅手动运行填了 RELEASE_TAG 时）
+        if: github.workflow == 'Sakura 控制台 App' && github.event_name == 'workflow_dispatch' && inputs.RELEASE_TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.RELEASE_TAG }}
+        run: gh release upload "$TAG" out/*.apk --repo "$GITHUB_REPOSITORY" --clobber
