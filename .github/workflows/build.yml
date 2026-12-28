@@ -677,7 +677,7 @@ jobs:
               --repo "$GITHUB_REPOSITORY" --title "Sakura Kernel $TAG" --notes-file "$NOTES" $PRE
           fi
 
-  # 日志采集 App：和内核并行编译，发版时附到同一个 Release（noroot 不重编）
+  # 日志采集 App 与 Sakura 控制台 App：和内核并行编译，发版时附到同一个 Release（noroot 不重编）
   apk:
     if: (github.event_name == 'workflow_dispatch' || vars.SRC_REPO != '') && inputs.ROOT != 'none'
     uses: ./.github/workflows/logcollector.yml
@@ -685,8 +685,15 @@ jobs:
     with:
       SRC_REF: ${{ inputs.SRC_REF || 'main' }}
 
+  manager:
+    if: (github.event_name == 'workflow_dispatch' || vars.SRC_REPO != '') && inputs.ROOT != 'none'
+    uses: ./.github/workflows/sakura-manager.yml
+    secrets: inherit
+    with:
+      SRC_REF: ${{ inputs.SRC_REF || 'main' }}
+
   apk-release:
-    needs: [build, apk]
+    needs: [build, apk, manager]
     if: (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.RELEASE_TAG != '')) && inputs.ROOT != 'none'
     runs-on: ubuntu-24.04
     permissions:
@@ -696,8 +703,19 @@ jobs:
         with:
           name: logcollector-apk
           path: apk
-      - name: 上传 APK 到 Release
+      - uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          name: sakura-manager-apk
+          path: apk
+      - name: 上传 APK 到 Release 并更新校验清单
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.RELEASE_TAG }}
-        run: gh release upload "$TAG" apk/*.apk --repo "$GITHUB_REPOSITORY" --clobber
+        run: |
+          gh release upload "$TAG" apk/*.apk --repo "$GITHUB_REPOSITORY" --clobber
+          if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p SHA256SUMS.txt -O old-sums.txt --clobber 2>/dev/null; then
+            (cd apk && sha256sum *.apk) > apk-sums.txt
+            cat old-sums.txt apk-sums.txt | awk '!seen[$2]++' | sort -k2 > SHA256SUMS.txt
+            gh release upload "$TAG" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+          fi

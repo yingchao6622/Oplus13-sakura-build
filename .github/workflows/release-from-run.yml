@@ -107,8 +107,8 @@ jobs:
               ASSETS+=("$STAGE/$ID-$VER.zip")
             done
 
-            # 附带日志 App APK 与可选 Re-Kernel 模块（只随 root 包发一次）
-            for apk in "$STAGE"/logcollector-apk/*.apk; do
+            # 附带日志 App / Sakura 控制台 APK 与可选 Re-Kernel 模块（只随 root 包发一次）
+            for apk in "$STAGE"/logcollector-apk/*.apk "$STAGE"/sakura-manager-apk/*.apk; do
               [ -f "$apk" ] && ASSETS+=("$apk")
             done
             for rk in "$STAGE"/rekernel-module/*.zip; do
@@ -133,7 +133,7 @@ jobs:
               NEW_NAMES=$(printf '%s\n' "${ASSETS[@]}" | xargs -n1 basename)
               for old in $(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name'); do
                 case "$old" in
-                  sakura-*.zip|oplus13-logcollector-*.apk)
+                  sakura-*.zip|oplus13-logcollector-*.apk|sakura-manager-*.apk)
                     if ! printf '%s\n' "$NEW_NAMES" | grep -Fxq "$old"; then
                       gh release delete-asset "$TAG" "$old" --repo "$GITHUB_REPOSITORY" -y || true
                     fi

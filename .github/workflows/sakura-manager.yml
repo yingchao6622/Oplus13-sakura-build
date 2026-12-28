@@ -28,9 +28,6 @@ jobs:
     permissions:
       contents: write
     timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: tools/sakura-manager
     steps:
       - uses: actions/checkout@v6
         with:
@@ -40,17 +37,33 @@ jobs:
           token: ${{ vars.SRC_REPO && secrets.SRC_TOKEN || github.token }}
           persist-credentials: false
 
+      - name: 检查工程目录（兼容未包含本目录的旧分支）
+        id: chk
+        run: |
+          if [ -f tools/sakura-manager/gradlew ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "当前源码分支未包含 tools/sakura-manager，跳过编译。"
+          fi
+
       - uses: actions/setup-java@v5
+        if: steps.chk.outputs.present == 'true'
         with:
           distribution: temurin
           java-version: 17
 
       - uses: gradle/actions/setup-gradle@v6
+        if: steps.chk.outputs.present == 'true'
 
       - name: 编译 APK
+        if: steps.chk.outputs.present == 'true'
+        working-directory: tools/sakura-manager
         run: ./gradlew --no-daemon assembleRelease
 
       - name: 重命名
+        if: steps.chk.outputs.present == 'true'
+        working-directory: tools/sakura-manager
         run: |
           VER=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
           mkdir -p out
@@ -58,14 +71,33 @@ jobs:
           ls -lh out
 
       - uses: actions/upload-artifact@v6
+        if: steps.chk.outputs.present == 'true'
         with:
           name: sakura-manager-apk
           path: tools/sakura-manager/out/*.apk
           if-no-files-found: error
 
-      - name: 补传到已有 Release（仅手动运行填了 RELEASE_TAG 时）
-        if: github.workflow == 'Sakura 控制台 App' && github.event_name == 'workflow_dispatch' && inputs.RELEASE_TAG != ''
+      - name: 补传到已有 Release（清理旧版 APK 并更新 SHA256SUMS.txt）
+        if: steps.chk.outputs.present == 'true' && github.workflow == 'Sakura 控制台 App' && github.event_name == 'workflow_dispatch' && inputs.RELEASE_TAG != ''
+        working-directory: tools/sakura-manager
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.RELEASE_TAG }}
-        run: gh release upload "$TAG" out/*.apk --repo "$GITHUB_REPOSITORY" --clobber
+        run: |
+          NEW_APK=$(basename out/*.apk)
+          for old in $(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name'); do
+            case "$old" in
+              sakura-manager-*.apk)
+                if [ "$old" != "$NEW_APK" ]; then
+                  gh release delete-asset "$TAG" "$old" --repo "$GITHUB_REPOSITORY" -y || true
+                fi
+                ;;
+            esac
+          done
+          gh release upload "$TAG" out/*.apk --repo "$GITHUB_REPOSITORY" --clobber
+          if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p SHA256SUMS.txt -O old-sums.txt --clobber 2>/dev/null; then
+            NEW_SUM=$(cd out && sha256sum "$NEW_APK")
+            { grep -v ' sakura-manager-.*\.apk$' old-sums.txt || true; echo "$NEW_SUM"; } | sort -k2 -u > SHA256SUMS.txt
+            gh release upload "$TAG" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+            rm -f old-sums.txt SHA256SUMS.txt
+          fi
