@@ -89,10 +89,12 @@
 | | [maxsteeel/nomount](https://github.com/maxsteeel/nomount) | NoMount 内核层 VFS 无挂载重定向 |
 | | [vc-teahouse/Baseband-guard](https://github.com/vc-teahouse/Baseband-guard) | Baseband-Guard（BBG）防砖分区保护 LSM |
 | 墓碑唤醒 | [Sakion-Team/Re-Kernel](https://github.com/Sakion-Team/Re-Kernel) / [myflavor/ReKernel-X](https://github.com/myflavor/ReKernel-X) | 可选墓碑唤醒模块（Freezeit / NoActive） |
-| 内存压缩 | [nakixii/memcomp](https://github.com/nakixii/memcomp) | memcomp 内存压缩上游（Linux 6.12 RFC） |
+| 内存压缩 | [nakixii/memcomp](https://github.com/nakixii/memcomp) | memcomp 内存压缩上游（Linux 6.12 RFC，含冷页写回底层框架） |
 | | [ltcdz5/gt5pro-pulse-kernel](https://github.com/ltcdz5/gt5pro-pulse-kernel) | memcomp Oplus 移植基线与 Pulse2 优化参考 |
+| | [ferstar/kernel_manifest](https://github.com/ferstar/kernel_manifest) | memcomp 运行时算法热切换（`runtime-codec`）与 `Ezr` 兼容参考 |
 | | [lz4/lz4](https://github.com/lz4/lz4) / [facebook/zstd](https://github.com/facebook/zstd) | 私有符号隔离版 LZ4 v1.11.1 与 Meta ZSTD v1.6.0 |
 | | [SukiSU-Nova/SukiSU_patch](https://github.com/SukiSU-Nova/SukiSU_patch) | 华为 `lz4kd` 编解码源码来源 |
+| | Crystal HybridSwap（思路参考） | SDDC（相同页去重 + 相似页差分）与带闪存配额的 ZMS 写回思路启发（Sakura 侧为完全独立开源实现） |
 | 调度 / 调速 / I/O | [Masahito Suzuki (firelzrd)](https://github.com/firelzrd) | BORE 5.9.6、Cambyses v0.7.2、Reflex v0.4.0、NAP（Context-Banked NAP v2）、ADIOS I/O 调度器 |
 | | [Sultan Alsawaf (kerneltoast)](https://github.com/kerneltoast) | CASS 容量感知选核器 |
 | | Steambot12 | Vorpal v2.3 CPUFreq 调速器 |
