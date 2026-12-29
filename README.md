@@ -94,10 +94,10 @@
 | | [ferstar/kernel_manifest](https://github.com/ferstar/kernel_manifest) | memcomp 运行时算法热切换（`runtime-codec`）与 `Ezr` 兼容参考 |
 | | [lz4/lz4](https://github.com/lz4/lz4) / [facebook/zstd](https://github.com/facebook/zstd) | 私有符号隔离版 LZ4 v1.11.1 与 Meta ZSTD v1.6.0 |
 | | [SukiSU-Nova/SukiSU_patch](https://github.com/SukiSU-Nova/SukiSU_patch) | 华为 `lz4kd` 编解码源码来源 |
-| | Crystal HybridSwap（思路参考） | SDDC（相同页去重 + 相似页差分）与带闪存配额的 ZMS 写回思路启发（Sakura 侧为完全独立开源实现） |
+| | [Crystal HybridSwap (whitewhale0612)](https://github.com/whitewhale0612/android_kernel_common_oneplus_sm8750-C16) | SDDC（相同页去重 + 相似页差分）与带闪存配额的 ZMS 写回思路启发（Sakura 侧为完全独立开源实现） |
 | 调度 / 调速 / I/O | [Masahito Suzuki (firelzrd)](https://github.com/firelzrd) | BORE 5.9.6、Cambyses v0.7.2、Reflex v0.4.0、NAP（Context-Banked NAP v2）、ADIOS I/O 调度器 |
 | | [Sultan Alsawaf (kerneltoast)](https://github.com/kerneltoast) | CASS 容量感知选核器 |
-| | Steambot12 | Vorpal v2.3 CPUFreq 调速器 |
+| | [Steambot12 (Templar)](https://github.com/Steambot12) | Vorpal v2.3 CPUFreq 调速器 |
 | 网络 | [google/bbr](https://github.com/google/bbr) | TCP BBRv3（GKI KABI 适配参考 fatalcoder524） |
 | | [apernet/tcp-brutal](https://github.com/apernet/tcp-brutal) | TCP Brutal v2.0.1 拥塞控制 |
 | 刷机与工具 | [osm0sis/AnyKernel3](https://github.com/osm0sis/AnyKernel3) | AnyKernel3 内核刷机包框架（`arm64-tools`） |
