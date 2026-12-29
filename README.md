@@ -76,6 +76,31 @@
 3. **推荐搭配**：
    - 24 GB 日用高容量：`memcomp` 算法选 **`zstd`**（私有 1.6.0 + 工作区分离）+ 开启 **原生 SDDC**（实测 **4.16×** 净压缩比）；追求极低 CPU 负载可选 **`lz4`** + **原生 SDDC**（**3.23×**）；弱网/移动网络可在网络页尝试 **`BBRv3`** + **`fq_codel` / `CAKE`**。
 
+## 上游项目与致谢
+
+本内核在以下开源上游项目基础上整合与适配（按模块分类）：
+
+| 分类 | 项目 / 上游 | 用途说明 |
+|---|---|---|
+| 内核底座 | [OnePlusOSS/kernel_manifest](https://github.com/OnePlusOSS/kernel_manifest) / [android_kernel_oneplus_sm8750](https://github.com/OnePlusOSS/android_kernel_oneplus_sm8750) | 一加 SM8750 官方开源内核源码（`oneplus/sm8750_b_16.0.0_oneplus_13`） |
+| 上游安全更新 | [Android Common Kernel (Google ACK)](https://android.googlesource.com/kernel/common) | `android15-6.6` LTS 与安全补丁（持续跟进上游 tag） |
+| Root / 隐蔽 / 安全 | [Baka-SU/BakaSU](https://github.com/Baka-SU/BakaSU) | Root 版集成的内核级 Root 方案 |
+| | [simonpunk/susfs4ksu](https://gitlab.com/simonpunk/susfs4ksu) | SUSFS 内核层隐蔽框架（`gki-android15-6.6`） |
+| | [maxsteeel/nomount](https://github.com/maxsteeel/nomount) | NoMount 内核层 VFS 无挂载重定向 |
+| | [vc-teahouse/Baseband-guard](https://github.com/vc-teahouse/Baseband-guard) | Baseband-Guard（BBG）防砖分区保护 LSM |
+| 墓碑唤醒 | [Sakion-Team/Re-Kernel](https://github.com/Sakion-Team/Re-Kernel) / [myflavor/ReKernel-X](https://github.com/myflavor/ReKernel-X) | 可选墓碑唤醒模块（Freezeit / NoActive） |
+| 内存压缩 | [nakixii/memcomp](https://github.com/nakixii/memcomp) | memcomp 内存压缩上游（Linux 6.12 RFC） |
+| | [ltcdz5/gt5pro-pulse-kernel](https://github.com/ltcdz5/gt5pro-pulse-kernel) | memcomp Oplus 移植基线与 Pulse2 优化参考 |
+| | [lz4/lz4](https://github.com/lz4/lz4) / [facebook/zstd](https://github.com/facebook/zstd) | 私有符号隔离版 LZ4 v1.11.1 与 Meta ZSTD v1.6.0 |
+| | [SukiSU-Nova/SukiSU_patch](https://github.com/SukiSU-Nova/SukiSU_patch) | 华为 `lz4kd` 编解码源码来源 |
+| 调度 / 调速 / I/O | [Masahito Suzuki (firelzrd)](https://github.com/firelzrd) | BORE 5.9.6、Cambyses v0.7.2、Reflex v0.4.0、NAP（Context-Banked NAP v2）、ADIOS I/O 调度器 |
+| | [Sultan Alsawaf (kerneltoast)](https://github.com/kerneltoast) | CASS 容量感知选核器 |
+| | Steambot12 | Vorpal v2.3 CPUFreq 调速器 |
+| 网络 | [google/bbr](https://github.com/google/bbr) | TCP BBRv3（GKI KABI 适配参考 fatalcoder524） |
+| | [apernet/tcp-brutal](https://github.com/apernet/tcp-brutal) | TCP Brutal v2.0.1 拥塞控制 |
+| 刷机与工具 | [osm0sis/AnyKernel3](https://github.com/osm0sis/AnyKernel3) | AnyKernel3 内核刷机包框架（`arm64-tools`） |
+| | [yingchao6622/memcomp-monitor](https://github.com/yingchao6622/memcomp-monitor) | Memcomp 独立实时监控 App |
+
 ## CI 编译与发版说明
 
 - **编译**：Actions →「编译内核 (OnePlus SM8750)」→ Run workflow，`SRC_REF` 填要编译的分支或提交（`main` / `dev`），`ROOT` 选 `bakasu` 或 `none`，`RELEASE_TAG` 留空只编译。
